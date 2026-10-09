@@ -546,3 +546,42 @@ test('resolveStreamingMetadata y searchCache respetan MAX_CACHE_ENTRIES para aco
   assert.equal(typeof MAX_CACHE_ENTRIES, 'number');
   assert.ok(MAX_CACHE_ENTRIES > 0);
 });
+
+test('runBatchPipeline procesa álbumes de streaming emitiendo pistas en flujo continuo', async () => {
+  resetSearchCache();
+  resetMetadataCache();
+  const directory = await mkdtemp(join(tmpdir(), 'trackcli-test-'));
+  await createFakeYtDlp(directory, [
+    '[download] Destination: album_track.webm',
+    'vidA1\tAlbum Track 1\tBand\t3:10\tBand',
+    'vidA2\tAlbum Track 2\tBand\t3:20\tBand',
+  ]);
+  const originalPath = process.env.PATH;
+  const originalFetch = globalThis.fetch;
+  process.env.PATH = `${directory}${delimiter}${originalPath}`;
+
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    results: [
+      { wrapperType: 'collection', collectionName: 'Live Album', artistName: 'Band', releaseDate: '2024-01-01' },
+      { wrapperType: 'track', trackName: 'Album Track 1', artistName: 'Band', collectionName: 'Live Album', trackNumber: 1, trackTimeMillis: 190000 },
+      { wrapperType: 'track', trackName: 'Album Track 2', artistName: 'Band', collectionName: 'Live Album', trackNumber: 2, trackTimeMillis: 200000 },
+    ],
+  }), { status: 200 });
+
+  const output = join(directory, 'output-pipeline-album');
+  try {
+    const results = await runBatchPipeline(['https://music.apple.com/us/album/live-album/999999999'], {
+      format: 'mp3',
+      output,
+      concurrency: 2,
+    });
+    assert.equal(results.length, 2);
+    assert.ok(results.every((r) => r.ok));
+    assert.ok((await stat(output)).isDirectory());
+  } finally {
+    process.env.PATH = originalPath;
+    globalThis.fetch = originalFetch;
+    resetSearchCache();
+    resetMetadataCache();
+  }
+});

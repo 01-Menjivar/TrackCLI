@@ -989,10 +989,11 @@ export async function runBatchPipeline(entries, options = {}) {
         if (isStreamingUrl(entry)) {
           const meta = await resolveStreamingMetadata(entry);
           if (meta?.isAlbum && meta.tracks?.length) {
-            const albumTracks = await mapConcurrent(meta.tracks, searchConcurrency, async (tr) => {
+            await mapConcurrent(meta.tracks, searchConcurrency, async (tr) => {
+              let job = null;
               try {
                 const song = await findBestAudioSong(tr.query, tr.durationSeconds || 0, tr.artist);
-                return {
+                job = {
                   url: song.url,
                   metadata: {
                     ...tr,
@@ -1003,7 +1004,7 @@ export async function runBatchPipeline(entries, options = {}) {
                   display: `${tr.title} · ${tr.artist || song.uploader} [${meta.service} - ${meta.title}]`,
                 };
               } catch {
-                return {
+                job = {
                   url: `ytsearch1:${tr.query} audio`,
                   metadata: {
                     ...tr,
@@ -1014,8 +1015,14 @@ export async function runBatchPipeline(entries, options = {}) {
                   display: `${tr.title} (direct search) [${meta.title}]`,
                 };
               }
+
+              if (job && !queuedUrls.has(job.url)) {
+                queuedUrls.add(job.url);
+                readyJobs.push(job);
+                signalUpdate();
+              }
             });
-            jobList = albumTracks;
+            continue;
           } else if (meta && meta.query) {
             try {
               const song = await findBestAudioSong(meta.query, meta.durationSeconds || 0, meta.artist);
