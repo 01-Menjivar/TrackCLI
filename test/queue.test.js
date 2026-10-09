@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { downloadOne, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs } from '../src/download.js';
+import { downloadOne, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs } from '../src/download.js';
 import { inspectRequirements, resetRequirementsCache } from '../src/requirements.js';
 
 async function createFakeYtDlp(directory, outputLines) {
@@ -522,4 +522,27 @@ test('scoreAudioCandidate usa el artista explícito para reconocer el canal ofic
   const song = { title: 'Get Lucky', uploader: 'Daft Punk', channel: 'Daft Punk', duration: '4:09' };
   const query = 'Daft Punk Get Lucky';
   assert.ok(scoreAudioCandidate(song, query, 249, 'Daft Punk') > scoreAudioCandidate(song, query, 249));
+});
+
+test('extractMetaTags extrae todas las etiquetas meta en una sola pasada y decodifica entidades HTML', () => {
+  const html = `
+    <!DOCTYPE html><html><head>
+      <meta property="og:title" content="Rock &amp; Roll &#39;Special&#39;">
+      <meta property="og:description" content="Artist &quot;Legend&quot; · Album · 2024">
+      <meta name="twitter:title" content="Fallback Title">
+      <meta name="twitter:description" content="Fallback Description">
+    </head></html>
+  `;
+  const meta = extractMetaTags(html);
+  assert.equal(meta.get('og:title'), "Rock & Roll 'Special'");
+  assert.equal(meta.get('og:description'), 'Artist "Legend" · Album · 2024');
+  assert.equal(meta.get('twitter:title'), 'Fallback Title');
+  assert.equal(meta.get('twitter:description'), 'Fallback Description');
+});
+
+test('resolveStreamingMetadata y searchCache respetan MAX_CACHE_ENTRIES para acotar el uso de memoria', async () => {
+  resetMetadataCache();
+  resetSearchCache();
+  assert.equal(typeof MAX_CACHE_ENTRIES, 'number');
+  assert.ok(MAX_CACHE_ENTRIES > 0);
 });

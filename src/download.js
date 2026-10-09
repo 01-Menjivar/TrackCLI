@@ -38,16 +38,24 @@ function decodeHtml(value = '') {
     .replace(/&gt;/gi, '>');
 }
 
-function metadataContent(html, property) {
+export function extractMetaTags(html) {
+  const meta = new Map();
+  if (!html || typeof html !== 'string') return meta;
   const tagPattern = /<meta\b[^>]*>/gi;
-  const namePattern = new RegExp(`\\b(?:property|name)\\s*=\\s*(["'])${property.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`, 'i');
+  const namePattern = /\b(?:property|name)\s*=\s*(["'])(.*?)\1/i;
   const contentPattern = /\bcontent\s*=\s*(["'])(.*?)\1/i;
   for (const tag of html.match(tagPattern) || []) {
-    if (!namePattern.test(tag)) continue;
-    const match = tag.match(contentPattern);
-    if (match) return decodeHtml(match[2]).trim();
+    const nameMatch = tag.match(namePattern);
+    const contentMatch = tag.match(contentPattern);
+    if (nameMatch && contentMatch) {
+      meta.set(nameMatch[2].toLowerCase(), decodeHtml(contentMatch[2]).trim());
+    }
   }
-  return '';
+  return meta;
+}
+
+function metadataContent(html, property) {
+  return extractMetaTags(html).get(property.toLowerCase()) || '';
 }
 
 function splitArtistAndAlbum(description = '') {
@@ -187,8 +195,19 @@ function appleMetadata(title, description) {
 }
 
 const USER_AGENT = 'TrackCLI (+https://github.com/01-Menjivar/TrackCLI)';
+export const MAX_CACHE_ENTRIES = 250;
 const metadataCache = new Map();
 const searchCache = new Map();
+
+function setBoundedCache(cache, key, value) {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
 
 export function resetMetadataCache() {
   metadataCache.clear();
@@ -228,8 +247,9 @@ export async function resolveStreamingMetadata(url) {
           return structured;
         }
 
-        let title = structured?.title || metadataContent(html, 'og:title') || metadataContent(html, 'twitter:title');
-        const description = metadataContent(html, 'og:description') || metadataContent(html, 'twitter:description');
+        const metaTags = extractMetaTags(html);
+        let title = structured?.title || metaTags.get('og:title') || metaTags.get('twitter:title') || '';
+        const description = metaTags.get('og:description') || metaTags.get('twitter:description') || '';
         const parsed = spotifyMetadata(title, description);
 
         let artist = structured?.artist || parsed.artist;
@@ -373,8 +393,9 @@ export async function resolveStreamingMetadata(url) {
         return structured;
       }
 
-      const title = structured?.title || metadataContent(html, 'og:title') || metadataContent(html, 'twitter:title');
-      const description = metadataContent(html, 'og:description') || metadataContent(html, 'twitter:description');
+      const metaTags = extractMetaTags(html);
+      const title = structured?.title || metaTags.get('og:title') || metaTags.get('twitter:title') || '';
+      const description = metaTags.get('og:description') || metaTags.get('twitter:description') || '';
       const parsed = appleMetadata(title, description);
       const artist = structured?.artist || parsed.artist;
       const album = structured?.album || parsed.album;
@@ -422,7 +443,7 @@ export async function resolveStreamingMetadata(url) {
   return null;
   })();
 
-  metadataCache.set(cleanUrl, promise);
+  setBoundedCache(metadataCache, cleanUrl, promise);
   try {
     const result = await promise;
     // Do not remember failures: a transient network error should be retried on the next lookup.
@@ -440,9 +461,12 @@ export function scoreAudioCandidate(song, query = '', targetDurationSeconds = 0,
   const uploader = (song.uploader || '').toLowerCase();
   const channel = (song.channel || '').toLowerCase();
   const q = query.toLowerCase();
-
   // Whole-word match so e.g. "Slowdive" does not count as asking for "slow".
-  const qHas = (word) => new RegExp(`(^|[^\\p{L}\\p{N}])${word}($|[^\\p{L}\\p{N}])`, 'iu').test(q);
+  const qWords = new Set(q.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const qHas = (phrase) => {
+    if (!phrase.includes(' ')) return qWords.has(phrase);
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${phrase.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(q);
+  };
 
   // 1. Penalizaciones MUY severas para videoclips y contenido audiovisual con ruidos/diálogos externos
   // (Incluso si están en el canal oficial del artista, los videoclips suelen contener diálogos, efectos sonoros o pausas)
@@ -622,7 +646,7 @@ export async function searchSongs(query, limit = 5, targetDurationSeconds = 0, a
     return searchCache.get(cacheKey);
   }
   const promise = executeSongSearch(query, limit, targetDurationSeconds, artist);
-  searchCache.set(cacheKey, promise);
+  setBoundedCache(searchCache, cacheKey, promise);
   try {
     return await promise;
   } catch (err) {
