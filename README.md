@@ -29,7 +29,7 @@ Most music downloaders from YouTube give you **music videos with 30-second dialo
 4. It extracts audio with high-performance concurrency and embeds **high-resolution cover art and complete ID3 tags**.
 
 ```text
-◆ TrackCLI v0.2.2 · audio extractor
+◆ TrackCLI v0.2.3 · audio extractor
 
 ╭──────────────────────────────────────────────────────────╮
 │ ✦ Spotify album detected (12 tracks)                     │
@@ -185,7 +185,7 @@ irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/main/install.ps1 | ie
 
 ### Global Install via npm
 ```bash
-npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.2.tar.gz
+npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.3.tar.gz
 ```
 
 ---

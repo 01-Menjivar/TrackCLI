@@ -29,7 +29,7 @@ La mayoría de descargadores de música desde YouTube presentan un gran problema
 4. Extrae el audio con concurrencia controlada e incrusta la **carátula en alta definición y etiquetas ID3 completas**.
 
 ```text
-◆ TrackCLI v0.2.2 · audio extractor
+◆ TrackCLI v0.2.3 · audio extractor
 
 ╭──────────────────────────────────────────────────────────╮
 │ ✦ Álbum de Spotify detectado (12 pistas)                 │
@@ -185,7 +185,7 @@ irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/main/install.ps1 | ie
 
 ### Instalación global con npm
 ```bash
-npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.2.tar.gz
+npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.3.tar.gz
 ```
 
 ---
