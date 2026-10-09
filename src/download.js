@@ -563,6 +563,7 @@ export function scoreAudioCandidate(song, query = '', targetDurationSeconds = 0,
 
 async function fetchCandidates(searchQuery) {
   const args = [
+    '--no-config',
     '--flat-playlist', '--no-warnings',
     '--print', '%(id)s\t%(title)s\t%(uploader)s\t%(duration_string)s\t%(channel)s',
     '--', searchQuery,
@@ -821,12 +822,12 @@ export async function downloadOne(url, options = {}, position) {
 
   const processLine = (line, isError = false) => {
     if (!line) return;
-    if (/has already been downloaded/i.test(line)) {
+    if (line.includes('has already been downloaded')) {
       skipped = true;
     }
-    const progressMatch = line.match(/\[download\]\s+([\d.]+)%(?:\s+of\s+~?([^\s]+))?(?:\s+at\s+([^\s]+))?(?:\s+ETA\s+([^\s]+))?/i);
-    if (progressMatch) {
-      if (!isConcurrent) {
+    if (!isConcurrent && line.startsWith('[download]')) {
+      const progressMatch = line.match(/\[download\]\s+([\d.]+)%(?:\s+of\s+~?([^\s]+))?(?:\s+at\s+([^\s]+))?(?:\s+ETA\s+([^\s]+))?/i);
+      if (progressMatch) {
         sawProgress = true;
         const percent = progressMatch[1];
         const size = progressMatch[2];
@@ -838,10 +839,10 @@ export async function downloadOne(url, options = {}, position) {
           eta,
           size,
         });
+        return;
       }
-      return;
     }
-    if (/\[download\]\s+Destination:/i.test(line)) title = cleanTitle(line);
+    if (/^\[download\]\s+Destination:/i.test(line)) title = cleanTitle(line);
     if (/\[ExtractAudio\]|\[Metadata\]|\[ThumbnailsConvertor\]/.test(line)) title = title || url;
     if (isError || /^ERROR:/i.test(line)) {
       const cleaned = line.replace(/^ERROR:\s*/i, '').trim();
