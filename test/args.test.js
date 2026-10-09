@@ -92,6 +92,23 @@ test('no descarga componentes remotos de yt-dlp', () => {
   assert.equal(args.includes('--remote-components'), false);
 });
 
+test('optimiza selector de formato m4a para evitar recodificación y habilita reanudación (--continue)', () => {
+  const m4aArgs = buildYtDlpArgs('https://example.com/watch?v=1', {
+    format: 'm4a', output: '/tmp/musica',
+  });
+  assert.ok(m4aArgs.includes('--continue'));
+  assert.equal(m4aArgs.includes('--no-continue'), false);
+  const m4aFormatIndex = m4aArgs.indexOf('--format');
+  assert.equal(m4aArgs[m4aFormatIndex + 1], 'ba[ext=m4a]/ba[acodec^=mp4a]/bestaudio/best');
+
+  const mp3Args = buildYtDlpArgs('https://example.com/watch?v=1', {
+    format: 'mp3', output: '/tmp/musica',
+  });
+  assert.ok(mp3Args.includes('--continue'));
+  const mp3FormatIndex = mp3Args.indexOf('--format');
+  assert.equal(mp3Args[mp3FormatIndex + 1], 'bestaudio/best');
+});
+
 test('escapeFfmpegMetadata sanitiza comillas, saltos de línea y backslashes', () => {
   assert.equal(escapeFfmpegMetadata('Canción "Especial"\nEn Vivo\\Remix'), 'Canción \\"Especial\\" En Vivo\\\\Remix');
   assert.equal(escapeFfmpegMetadata('  Sin saltos\r\n\tde línea  '), 'Sin saltos de línea');

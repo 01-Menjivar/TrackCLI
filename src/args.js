@@ -258,18 +258,21 @@ export function buildYtDlpArgs(url, options = {}) {
   }
 
   const format = options.format || 'mp3';
+  const formatSelector = format === 'm4a'
+    ? 'ba[ext=m4a]/ba[acodec^=mp4a]/bestaudio/best'
+    : 'bestaudio/best';
   const args = [
     '--no-warnings',
     '--newline',
     '--progress',
-    '--format', 'bestaudio/best',
+    '--format', formatSelector,
     '--extractor-args', 'youtube:player_client=web,mweb',
     '--extract-audio',
     '--audio-format', format,
     '--output', output,
     '--add-metadata',
     '--parse-metadata', '%(title)s:%(artist)s - %(track)s',
-    '--no-continue',
+    '--continue',
   ];
   if (options.overwrite) {
     args.push('--force-overwrites');
