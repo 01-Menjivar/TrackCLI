@@ -671,14 +671,15 @@ async function update() {
 
 export async function run(argv) {
   setupSignalHandlers();
-  const userConfig = await loadConfig();
   const [command, ...rest] = argv;
-  if (!command || command === 'interactive' || command === 'menu') return interactiveMenu(userConfig);
   if (['help', '--help', '-h'].includes(command)) return showHelp();
   if (['version', '--version', '-v'].includes(command)) return console.log(`TrackCLI ${VERSION}`);
   if (command === 'doctor') return doctor();
   if (command === 'update' || command === 'upgrade') return update();
   if (command === 'config') return executeConfig(rest);
+
+  const userConfig = await loadConfig();
+  if (!command || command === 'interactive' || command === 'menu') return interactiveMenu(userConfig);
   if (command === 'search' || command === 'find') {
     header();
     return executeSearch(rest, userConfig);
@@ -699,7 +700,18 @@ export async function run(argv) {
     return executeDownload(argv, userConfig);
   }
 
-  if (command.endsWith('.txt') || (existsSync(command) && statSync(command).isFile())) {
+  const isListFile = Boolean(
+    command.endsWith('.txt') ||
+    (() => {
+      try {
+        return existsSync(command) && statSync(command).isFile();
+      } catch {
+        return false;
+      }
+    })()
+  );
+
+  if (isListFile) {
     header();
     return executeBatch(command, rest, userConfig);
   }
