@@ -459,6 +459,10 @@ export async function resolveStreamingMetadata(url) {
   }
 }
 
+export function escapeRegex(string) {
+  return String(string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function scoreAudioCandidate(song, query = '', targetDurationSeconds = 0, artist = '') {
   let score = 100;
   const title = (song.title || '').toLowerCase();
@@ -469,7 +473,7 @@ export function scoreAudioCandidate(song, query = '', targetDurationSeconds = 0,
   const qWords = new Set(q.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   const qHas = (phrase) => {
     if (!phrase.includes(' ')) return qWords.has(phrase);
-    return new RegExp(`(^|[^\\p{L}\\p{N}])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(q);
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegex(phrase)}($|[^\\p{L}\\p{N}])`, 'iu').test(q);
   };
 
   // 1. Penalizaciones MUY severas para videoclips y contenido audiovisual con ruidos/diálogos externos

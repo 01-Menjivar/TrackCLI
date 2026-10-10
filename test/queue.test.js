@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { downloadOne, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs, setBoundedCache } from '../src/download.js';
+import { downloadOne, escapeRegex, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs, setBoundedCache } from '../src/download.js';
 import { inspectRequirements, resetRequirementsCache } from '../src/requirements.js';
 
 async function createFakeYtDlp(directory, outputLines) {
@@ -546,14 +546,24 @@ test('scoreAudioCandidate usa el artista explícito para reconocer el canal ofic
   assert.ok(scoreAudioCandidate(song, query, 249, 'Daft Punk') > scoreAudioCandidate(song, query, 249));
 });
 
-test('scoreAudioCandidate maneja caracteres especiales de regex en la consulta sin errores', () => {
-  const song = { title: 'Song (Live at Wembley)', uploader: 'Band', duration: '3:30' };
-  // Petición con metacaracteres de regex como +, ?, *, [, ], (, )
-  const query = 'Band Song [En Vivo] (Remix?) + 1999';
-  assert.doesNotThrow(() => {
-    const score = scoreAudioCandidate(song, query);
-    assert.equal(typeof score, 'number');
-  });
+test('escapeRegex escapa todos los metacaracteres de regex y previene falsas coincidencias', () => {
+  const raw = '.*+?^${}()|[]\\';
+  const escaped = escapeRegex(raw);
+  assert.equal(escaped, '\\.\\*\\+\\?\\^\\$\\{\\}\\(\\)\\|\\[\\]\\\\');
+
+  // Comprueba que los metacaracteres no sean interpretados como operadores de regex
+  const regex = new RegExp(`^${escapeRegex('Canción [En Vivo] (1 + 1)?')}$`);
+  assert.ok(regex.test('Canción [En Vivo] (1 + 1)?'));
+  assert.equal(regex.test('Canción E 1'), false);
+});
+
+test('scoreAudioCandidate reconoce frases de varias palabras con qHas (ej. "en vivo") sin penalizar', () => {
+  const song = { title: 'De Música Ligera (En Vivo)', uploader: 'Soda Stereo', duration: '3:30' };
+  // Sin "en vivo" en la consulta, la pista recibe penalización
+  const scoreSinEnVivo = scoreAudioCandidate(song, 'Soda Stereo De Musica Ligera');
+  // Con "en vivo" explícito en la consulta, la penalización se evita
+  const scoreConEnVivo = scoreAudioCandidate(song, 'Soda Stereo De Musica Ligera en vivo');
+  assert.ok(scoreConEnVivo > scoreSinEnVivo, 'qHas("en vivo") debe evitar la penalización por versión en vivo');
 });
 
 test('extractMetaTags extrae todas las etiquetas meta en una sola pasada y decodifica entidades HTML', () => {
