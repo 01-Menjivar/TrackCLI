@@ -850,23 +850,25 @@ export async function downloadOne(url, options = {}, position) {
 
   const processLine = (line, isError = false) => {
     if (!line) return;
-    if (line.includes('has already been downloaded')) {
+    if (/has already been downloaded/i.test(line)) {
       skipped = true;
     }
-    if (!isConcurrent && line.startsWith('[download]')) {
+    if (line.startsWith('[download]')) {
       const progressMatch = line.match(/\[download\]\s+([\d.]+)%(?:\s+of\s+~?([^\s]+))?(?:\s+at\s+([^\s]+))?(?:\s+ETA\s+([^\s]+))?/i);
       if (progressMatch) {
-        sawProgress = true;
-        const percent = progressMatch[1];
-        const size = progressMatch[2];
-        const speed = progressMatch[3];
-        const eta = progressMatch[4];
-        progress(percent, {
-          label: `${position} ${title}`,
-          speed,
-          eta,
-          size,
-        });
+        if (!isConcurrent) {
+          sawProgress = true;
+          const percent = progressMatch[1];
+          const size = progressMatch[2];
+          const speed = progressMatch[3];
+          const eta = progressMatch[4];
+          progress(percent, {
+            label: `${position} ${title}`,
+            speed,
+            eta,
+            size,
+          });
+        }
         return;
       }
     }

@@ -58,6 +58,28 @@ test('ejecuta yt-dlp, interpreta el progreso y crea el destino', async () => {
   }
 });
 
+test('downloadOne detecta archivos ya descargados case-insensitively y procesa líneas en modo concurrente', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'trackcli-test-'));
+  await createFakeYtDlp(directory, [
+    '[download] Destination: Existente.webm',
+    '[download]  25.0% of 2.00MiB at 1.50MiB/s',
+    '[download] Existente.webm Has Already Been Downloaded',
+    '[download] 100.0% of 2.00MiB at 1.50MiB/s',
+  ]);
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${directory}${delimiter}${originalPath}`;
+  const output = join(directory, 'audio');
+  try {
+    const result = await downloadOne('https://example.com/already-downloaded', {
+      format: 'mp3', output, single: true, isConcurrent: true,
+    }, '1/1');
+    assert.equal(result.skipped, true);
+    assert.equal(result.title, 'Existente.webm');
+  } finally {
+    process.env.PATH = originalPath;
+  }
+});
+
 test('evalúa y penaliza videoclips frente a versiones oficiales de audio', () => {
   const videoClip = { title: 'Daft Punk - Get Lucky (Official Video)', uploader: 'Daft Punk', duration: '4:08' };
   const officialAudio = { title: 'Daft Punk - Get Lucky (Official Audio)', uploader: 'Daft Punk', duration: '4:09' };
