@@ -550,6 +550,19 @@ test('extractMetaTags extrae todas las etiquetas meta en una sola pasada y decod
   assert.equal(meta.get('twitter:description'), 'Fallback Description');
 });
 
+test('extractMetaTags respeta la precedencia del primer tag y maneja múltiples atributos', () => {
+  const html = `
+    <meta property="og:title" content="Primer Título">
+    <meta property="og:title" content="Segundo Título Ignorado">
+    <meta property="og:description" name="description" content="Descripción Compartida">
+    <meta name="description" content="Descripción Duplicada Ignorada">
+  `;
+  const meta = extractMetaTags(html);
+  assert.equal(meta.get('og:title'), 'Primer Título');
+  assert.equal(meta.get('og:description'), 'Descripción Compartida');
+  assert.equal(meta.get('description'), 'Descripción Compartida');
+});
+
 test('resolveStreamingMetadata y searchCache respetan MAX_CACHE_ENTRIES para acotar el uso de memoria', async () => {
   resetMetadataCache();
   resetSearchCache();

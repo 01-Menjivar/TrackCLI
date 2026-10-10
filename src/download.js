@@ -42,13 +42,17 @@ export function extractMetaTags(html) {
   const meta = new Map();
   if (!html || typeof html !== 'string') return meta;
   const tagPattern = /<meta\b[^>]*>/gi;
-  const namePattern = /\b(?:property|name)\s*=\s*(["'])(.*?)\1/i;
+  const attrPattern = /\b(?:property|name)\s*=\s*(["'])(.*?)\1/gi;
   const contentPattern = /\bcontent\s*=\s*(["'])(.*?)\1/i;
   for (const tag of html.match(tagPattern) || []) {
-    const nameMatch = tag.match(namePattern);
     const contentMatch = tag.match(contentPattern);
-    if (nameMatch && contentMatch) {
-      meta.set(nameMatch[2].toLowerCase(), decodeHtml(contentMatch[2]).trim());
+    if (!contentMatch) continue;
+    const content = decodeHtml(contentMatch[2]).trim();
+    for (const match of tag.matchAll(attrPattern)) {
+      const key = match[2].toLowerCase();
+      if (!meta.has(key)) {
+        meta.set(key, content);
+      }
     }
   }
   return meta;
