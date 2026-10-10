@@ -636,9 +636,24 @@ async function doctor() {
 
 async function update() {
   header();
-  const spinner = createSpinner('Updating TrackCLI directly from GitHub…');
+  const spinner = createSpinner('Checking for TrackCLI releases on GitHub…');
 
-  const child = spawnTracked('npm', ['install', '--global', 'https://github.com/01-Menjivar/TrackCLI/archive/refs/heads/main.tar.gz'], {
+  let targetVersion = `v${VERSION}`;
+  try {
+    const res = await fetch('https://api.github.com/repos/01-Menjivar/TrackCLI/releases/latest', {
+      headers: { 'User-Agent': 'TrackCLI' },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.tag_name) targetVersion = data.tag_name;
+    }
+  } catch {}
+
+  spinner.text = `Installing TrackCLI ${targetVersion}…`;
+  const tarballUrl = `https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/${targetVersion}.tar.gz`;
+
+  const child = spawnTracked('npm', ['install', '--global', tarballUrl], {
     stdio: ['ignore', 'pipe', 'pipe'],
     // npm is a .cmd shim on Windows. Its arguments are fixed constants here.
     shell: process.platform === 'win32',
@@ -656,14 +671,14 @@ async function update() {
 
   if (exitCode === 0) {
     card(color.green('✔ TrackCLI updated successfully'), [
-      `  ${color.dim('Status ')} ${color.green('Latest version installed')}`,
-      `  ${color.dim('Source ')} GitHub (01-Menjivar/TrackCLI)`,
+      `  ${color.dim('Version ')} ${color.green(targetVersion)}`,
+      `  ${color.dim('Source  ')} GitHub (01-Menjivar/TrackCLI)`,
     ]);
   } else {
     card(color.yellow('▲ Could not complete automatic update'), [
       `  ${color.dim('Detail ')} ${errorOut.trim() || 'Permission or network error'}`,
       `  ${color.dim('Action ')}`,
-      `  ${color.cyan('npm install -g https://github.com/01-Menjivar/TrackCLI/archive/refs/heads/main.tar.gz')}`,
+      `  ${color.cyan(`npm install -g ${tarballUrl}`)}`,
     ]);
     process.exitCode = 1;
   }
