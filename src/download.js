@@ -221,13 +221,42 @@ export function resetSearchCache() {
   searchCache.clear();
 }
 
+const MAX_HTML_PAGE_BYTES = 2 * 1024 * 1024; // 2 MiB
+
 async function fetchStreamingPage(url) {
   const response = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT },
     signal: AbortSignal.timeout(6_000),
   });
   if (!response.ok) throw new Error(`Service responded with status ${response.status}.`);
-  return response.text();
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const text = await response.text();
+    return text.slice(0, MAX_HTML_PAGE_BYTES);
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    totalBytes += value.byteLength;
+    if (totalBytes >= MAX_HTML_PAGE_BYTES) {
+      await reader.cancel().catch(() => {});
+      break;
+    }
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    const slice = totalBytes - offset >= chunk.byteLength ? chunk : chunk.slice(0, totalBytes - offset);
+    combined.set(slice, offset);
+    offset += slice.byteLength;
+  }
+  return new TextDecoder().decode(combined);
 }
 
 export async function resolveStreamingMetadata(url) {
