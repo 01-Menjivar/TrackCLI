@@ -669,6 +669,16 @@ async function update() {
   }
 }
 
+function isBatchListFile(filePath) {
+  if (typeof filePath !== 'string' || !filePath) return false;
+  if (filePath.endsWith('.txt')) return true;
+  try {
+    return existsSync(filePath) && statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export async function run(argv) {
   setupSignalHandlers();
   const [command, ...rest] = argv;
@@ -700,18 +710,7 @@ export async function run(argv) {
     return executeDownload(argv, userConfig);
   }
 
-  const isListFile = Boolean(
-    command.endsWith('.txt') ||
-    (() => {
-      try {
-        return existsSync(command) && statSync(command).isFile();
-      } catch {
-        return false;
-      }
-    })()
-  );
-
-  if (isListFile) {
+  if (isBatchListFile(command)) {
     header();
     return executeBatch(command, rest, userConfig);
   }
