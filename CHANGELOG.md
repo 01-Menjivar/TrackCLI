@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bounded memory caching**: Apply a bounded FIFO cache (`MAX_CACHE_ENTRIES = 250`) to streaming metadata and song searches to prevent memory growth during large batch operations.
 - **Optimized yt-dlp search flags**: Add `--no-config` to search queries to skip unnecessary configuration file evaluations.
 
+### Security & Robustness
+- **Direct process execution**: Run standalone binaries (`yt-dlp.exe` and `ffmpeg.exe`) directly on Windows without `cmd.exe` shell wrapping, eliminating shell injection risks from remote metadata or user search terms.
+- **Harden shell argument escaping**: Neutralize percent expansions (`%%`) and quote breakout attempts in `escapeShellArgForWindows`.
+- **Release-pinned updates and installers**: Update `trackcli update`, `install.sh`, and `install.ps1` to pin release tags instead of the moving `main` branch, and verify SHA-256 checksums when downloading standalone binaries in `install.sh`.
+- **Bounded remote buffers**: Cap remote HTML metadata responses at 2 MiB and candidate search output at 512 KiB to protect against memory exhaustion.
+
 ### Changed
 - **CLI routing helper**: Refactor batch list file detection into a dedicated `isBatchListFile` helper for clarity and readability.
 
