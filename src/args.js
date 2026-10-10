@@ -272,7 +272,7 @@ export function buildYtDlpArgs(url, options = {}) {
     '--output', output,
     '--add-metadata',
     '--parse-metadata', '%(title)s:%(artist)s - %(track)s',
-    '--continue',
+    '--no-continue',
   ];
   if (options.overwrite) {
     args.push('--force-overwrites');
