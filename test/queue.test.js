@@ -524,6 +524,16 @@ test('scoreAudioCandidate usa el artista explícito para reconocer el canal ofic
   assert.ok(scoreAudioCandidate(song, query, 249, 'Daft Punk') > scoreAudioCandidate(song, query, 249));
 });
 
+test('scoreAudioCandidate maneja caracteres especiales de regex en la consulta sin errores', () => {
+  const song = { title: 'Song (Live at Wembley)', uploader: 'Band', duration: '3:30' };
+  // Petición con metacaracteres de regex como +, ?, *, [, ], (, )
+  const query = 'Band Song [En Vivo] (Remix?) + 1999';
+  assert.doesNotThrow(() => {
+    const score = scoreAudioCandidate(song, query);
+    assert.equal(typeof score, 'number');
+  });
+});
+
 test('extractMetaTags extrae todas las etiquetas meta en una sola pasada y decodifica entidades HTML', () => {
   const html = `
     <!DOCTYPE html><html><head>
