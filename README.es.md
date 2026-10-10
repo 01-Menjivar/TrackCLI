@@ -166,7 +166,7 @@ trackcli doctor
 
 ### Instalador automático (macOS / Linux)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/01-Menjivar/TrackCLI/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.3/install.sh | bash
 ```
 
 ### Instalador automático (Windows)
@@ -178,7 +178,7 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 Luego ejecutar el instalador:
 ```powershell
-irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.3/install.ps1 | iex
 ```
 
 > **Nota:** Windows bloquea por defecto la ejecución de scripts en PowerShell. Configurar `RemoteSigned` en el ámbito `CurrentUser` (no requiere permisos de administrador) es necesario para que tanto `npm` como el propio comando `trackcli` puedan ejecutarse sin restricciones de seguridad.

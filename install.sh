@@ -67,9 +67,30 @@ fi
 if ! command -v yt-dlp >/dev/null 2>&1; then
   echo "› Installing yt-dlp..."
   install_package "yt-dlp" "yt-dlp" "yt-dlp" "yt-dlp" || {
-    echo "› Downloading standalone yt-dlp binary..."
-    run_elevated curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
-    run_elevated chmod a+rx /usr/local/bin/yt-dlp
+    echo "› Downloading standalone yt-dlp binary with checksum verification..."
+    TEMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t 'ytdlp')"
+    if curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o "${TEMP_DIR}/yt-dlp" && \
+       curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA256SUMS -o "${TEMP_DIR}/SHA256SUMS"; then
+      VERIFIED=false
+      if command -v sha256sum >/dev/null 2>&1; then
+        (cd "${TEMP_DIR}" && grep ' yt-dlp$' SHA256SUMS | sha256sum -c --status -) && VERIFIED=true
+      elif command -v shasum >/dev/null 2>&1; then
+        (cd "${TEMP_DIR}" && grep ' yt-dlp$' SHA256SUMS | shasum -a 256 -c -s -) && VERIFIED=true
+      fi
+      if [ "$VERIFIED" = true ]; then
+        run_elevated mv "${TEMP_DIR}/yt-dlp" /usr/local/bin/yt-dlp
+        run_elevated chmod a+rx /usr/local/bin/yt-dlp
+        rm -rf "${TEMP_DIR}"
+      else
+        rm -rf "${TEMP_DIR}"
+        echo "✖ Checksum verification failed for yt-dlp binary."
+        exit 1
+      fi
+    else
+      rm -rf "${TEMP_DIR}"
+      echo "✖ Could not download yt-dlp binary. Please install it manually."
+      exit 1
+    fi
   }
 fi
 
