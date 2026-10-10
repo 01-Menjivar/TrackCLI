@@ -602,14 +602,19 @@ async function fetchCandidates(searchQuery) {
   ];
   const child = spawnTracked(ytDlpCommand, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
-    shell: process.platform === 'win32',
+    shell: Boolean(process.platform === 'win32' && process.env.TRACKCLI_TEST_SHELL),
   });
   let output = '';
   let failure = '';
+  const MAX_SEARCH_OUTPUT = 512 * 1024;
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk) => { output += chunk; });
-  child.stderr.on('data', (chunk) => { failure += chunk; });
+  child.stdout.on('data', (chunk) => {
+    if (output.length < MAX_SEARCH_OUTPUT) output += chunk;
+  });
+  child.stderr.on('data', (chunk) => {
+    if (failure.length < 64 * 1024) failure += chunk;
+  });
 
   await new Promise((resolveSearch, rejectSearch) => {
     child.on('error', rejectSearch);
@@ -843,7 +848,7 @@ export async function downloadOne(url, options = {}, position) {
   const args = buildYtDlpArgs(url, options);
   const child = spawnTracked(ytDlpCommand, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
-    shell: process.platform === 'win32',
+    shell: Boolean(process.platform === 'win32' && process.env.TRACKCLI_TEST_SHELL),
   });
   let title = url;
   let failure = '';

@@ -6,7 +6,7 @@ function commandVersion(command, args = ['--version']) {
   return new Promise((resolve) => {
     const child = spawnTracked(command, args, {
       stdio: ['ignore', 'pipe', 'ignore'],
-      shell: process.platform === 'win32',
+      shell: Boolean(process.platform === 'win32' && process.env.TRACKCLI_TEST_SHELL),
     });
     let output = '';
     child.stdout.on('data', (data) => { output += data; });

@@ -6,6 +6,10 @@ import { delimiter, join } from 'node:path';
 import { downloadOne, escapeRegex, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs, setBoundedCache } from '../src/download.js';
 import { inspectRequirements, resetRequirementsCache } from '../src/requirements.js';
 
+if (process.platform === 'win32') {
+  process.env.TRACKCLI_TEST_SHELL = '1';
+}
+
 async function createFakeYtDlp(directory, outputLines) {
   const scriptPath = join(directory, 'fake-yt-dlp.mjs');
   const code = `import { appendFile } from 'node:fs/promises';\nconst lines = ${JSON.stringify(outputLines)};\nif (process.env.TRACKCLI_CAPTURE_ARGS) await appendFile(process.env.TRACKCLI_CAPTURE_ARGS, JSON.stringify(process.argv.slice(2)) + '\\n');\nfor (const line of lines) console.log(line);\n`;

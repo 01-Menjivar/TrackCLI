@@ -64,10 +64,11 @@ test('escapeShellArgForWindows entrecomilla y protege argumentos con metacaracte
   );
   assert.equal(escapeShellArgForWindows('ytsearch5:AC&DC'), '"ytsearch5:AC&DC"');
   assert.equal(escapeShellArgForWindows('foo | bar'), '"foo | bar"');
-  assert.equal(escapeShellArgForWindows('^test%'), '"^test%"');
+  assert.equal(escapeShellArgForWindows('^test%'), '"^test%%"');
 
-  // Argumentos ya entrecomillados se respetan
+  // Argumentos entrecomillados se neutralizan contra escapes maliciosos
   assert.equal(escapeShellArgForWindows('"ya entrecomillado"'), '"ya entrecomillado"');
+  assert.equal(escapeShellArgForWindows('foo" & calc & "bar'), '"foo"" & calc & ""bar"');
 
   // Argumentos sin espacios ni metacaracteres se mantienen intactos
   assert.equal(escapeShellArgForWindows('--format'), '--format');

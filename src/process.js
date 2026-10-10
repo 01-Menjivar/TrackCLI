@@ -85,10 +85,11 @@ export function escapeShellArgForWindows(arg) {
   // If argument contains cmd.exe metacharacters (&, |, <, >, ^, %) or whitespace,
   // ensure it is properly enclosed in double quotes for cmd.exe
   if (/[ &|<>()^%"]/.test(arg)) {
-    if (arg.startsWith('"') && arg.endsWith('"') && arg.length >= 2) {
+    if (arg.startsWith('"') && arg.endsWith('"') && arg.length >= 2 && !arg.slice(1, -1).includes('"') && !/[&|<>()^%]/.test(arg)) {
       return arg;
     }
-    return `"${arg.replace(/"/g, '\\"')}"`;
+    const clean = arg.replace(/%/g, '%%').replace(/"/g, '""');
+    return `"${clean}"`;
   }
   return arg;
 }
