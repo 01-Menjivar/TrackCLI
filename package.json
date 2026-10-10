@@ -23,6 +23,7 @@
     "src",
     "README.md",
     "README.es.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
