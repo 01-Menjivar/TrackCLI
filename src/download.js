@@ -203,8 +203,8 @@ export const MAX_CACHE_ENTRIES = 250;
 const metadataCache = new Map();
 const searchCache = new Map();
 
-function setBoundedCache(cache, key, value) {
-  if (cache.size >= MAX_CACHE_ENTRIES) {
+export function setBoundedCache(cache, key, value, maxEntries = MAX_CACHE_ENTRIES) {
+  if (!cache.has(key) && cache.size >= maxEntries) {
     const oldestKey = cache.keys().next().value;
     if (oldestKey !== undefined) {
       cache.delete(oldestKey);

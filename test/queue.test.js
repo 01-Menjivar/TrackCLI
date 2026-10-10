@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { downloadOne, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs } from '../src/download.js';
+import { downloadOne, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs, setBoundedCache } from '../src/download.js';
 import { inspectRequirements, resetRequirementsCache } from '../src/requirements.js';
 
 async function createFakeYtDlp(directory, outputLines) {
@@ -563,11 +563,41 @@ test('extractMetaTags respeta la precedencia del primer tag y maneja múltiples 
   assert.equal(meta.get('description'), 'Descripción Compartida');
 });
 
-test('resolveStreamingMetadata y searchCache respetan MAX_CACHE_ENTRIES para acotar el uso de memoria', async () => {
+test('setBoundedCache acota el tamaño de la caché y expulsa la entrada más antigua (política FIFO)', () => {
   resetMetadataCache();
   resetSearchCache();
   assert.equal(typeof MAX_CACHE_ENTRIES, 'number');
   assert.ok(MAX_CACHE_ENTRIES > 0);
+
+  const cache = new Map();
+  setBoundedCache(cache, 'k1', 'v1', 3);
+  setBoundedCache(cache, 'k2', 'v2', 3);
+  setBoundedCache(cache, 'k3', 'v3', 3);
+  assert.equal(cache.size, 3);
+  assert.deepEqual(Array.from(cache.keys()), ['k1', 'k2', 'k3']);
+
+  // Al insertar k4 superando el límite, k1 debe ser expulsado (FIFO)
+  setBoundedCache(cache, 'k4', 'v4', 3);
+  assert.equal(cache.size, 3);
+  assert.equal(cache.has('k1'), false);
+  assert.deepEqual(Array.from(cache.keys()), ['k2', 'k3', 'k4']);
+
+  // Actualizar una clave existente no debe expulsar entradas ni alterar el orden
+  setBoundedCache(cache, 'k3', 'v3-updated', 3);
+  assert.equal(cache.size, 3);
+  assert.equal(cache.get('k3'), 'v3-updated');
+  assert.deepEqual(Array.from(cache.keys()), ['k2', 'k3', 'k4']);
+
+  // Probar que el límite por defecto MAX_CACHE_ENTRIES se respeta
+  const defaultCache = new Map();
+  for (let i = 0; i < MAX_CACHE_ENTRIES + 10; i++) {
+    setBoundedCache(defaultCache, `item-${i}`, i);
+  }
+  assert.equal(defaultCache.size, MAX_CACHE_ENTRIES);
+  assert.equal(defaultCache.has('item-0'), false);
+  assert.equal(defaultCache.has('item-9'), false);
+  assert.equal(defaultCache.has('item-10'), true);
+  assert.equal(defaultCache.has(`item-${MAX_CACHE_ENTRIES + 9}`), true);
 });
 
 test('runBatchPipeline procesa álbumes de streaming emitiendo pistas en flujo continuo', async () => {
