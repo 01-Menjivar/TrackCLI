@@ -5,6 +5,11 @@ All notable changes to TrackCLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-28
+
+### Added
+- **Spotify public playlist support**: Paste any public `open.spotify.com/playlist/<id>` link directly or in batch `.txt` files to resolve all tracks (with exact duration cross-checking and artist normalization) and organize downloads into `<Playlist>/<01 - Artist - Track>.<ext>` without polluting album ID3 track numbers.
+
 ## [0.2.5] - 2026-11-28
 
 ### Fixed

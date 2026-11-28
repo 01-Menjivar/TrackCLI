@@ -29,7 +29,7 @@ Most music downloaders from YouTube give you **music videos with 30-second dialo
 4. It extracts audio with high-performance concurrency and embeds **high-resolution cover art and complete ID3 tags**.
 
 ```text
-◆ TrackCLI v0.2.5 · audio extractor
+◆ TrackCLI v0.3.0 · audio extractor
 
 ╭──────────────────────────────────────────────────────────╮
 │ ✦ Spotify album detected (12 tracks)                     │
@@ -166,7 +166,7 @@ trackcli doctor
 
 ### Automatic Installer (macOS / Linux)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.5/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.3.0/install.sh | bash
 ```
 
 ### Automatic Installer (Windows)
@@ -178,14 +178,14 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 Then run the installer:
 ```powershell
-irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.5/install.ps1 | iex
+irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.3.0/install.ps1 | iex
 ```
 
 > **Note:** Windows blocks script execution by default in PowerShell. Setting `RemoteSigned` for the `CurrentUser` scope (does not require administrator privileges) is required so that both `npm` and the `trackcli` command can run without security policy errors.
 
 ### Global Install via npm
 ```bash
-npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.5.tar.gz
+npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.3.0.tar.gz
 ```
 
 ---
@@ -240,6 +240,9 @@ trackcli download "https://www.youtube.com/watch?v=<VIDEO_ID>"
 # Full album (organized in "Artist - Album/" folder with "01 - Track.ext")
 trackcli download "https://open.spotify.com/album/<ALBUM_ID>"
 trackcli download "https://music.apple.com/us/album/<ALBUM_NAME>/<ALBUM_ID>"
+
+# Public playlists (Spotify playlists saved in "Playlist/" with "01 - Artist - Track.ext")
+trackcli download "https://open.spotify.com/playlist/<PLAYLIST_ID>"
 trackcli download "https://www.youtube.com/playlist?list=<PLAYLIST_ID>"
 
 # Multiple URLs downloaded in parallel to a specific folder
