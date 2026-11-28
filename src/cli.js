@@ -25,8 +25,9 @@ ${color.bold('Options')}
   --format <mp3|m4a|opus>                 Audio format (default: mp3)
   -o, --output <directory>                Destination folder (default: ./trackcli-downloads)
   -c, --concurrency <1-6>                 Simultaneous downloads in queues/batches (default: 3)
-  -m, --no-cover                          Fast download without embedding cover art
-  -f, --overwrite                         Overwrite files if they already exist in destination
+  -m, --no-cover / --cover                Disable or force cover art embedding (MP3/M4A)
+  -f, --overwrite / --no-overwrite        Overwrite or skip existing files in destination
+  --playlist / --no-playlist              Download entire playlist or single track on URLs with &list=
 
 ${color.bold('Global Configuration')}
   trackcli config                         Display active preferences
@@ -36,6 +37,7 @@ ${color.bold('Global Configuration')}
   trackcli config set cover false         Disable cover art embedding by default
   trackcli config set overwrite true      Overwrite existing files by default
   trackcli config set playlist true       Download entire playlists by default
+  trackcli config path                    Display path to config.json file
   trackcli config reset                   Reset configuration to default values
 
 ${color.bold('Examples')}
