@@ -183,6 +183,18 @@ function structuredMusicMetadata(html, service = 'Spotify') {
   return null;
 }
 
+function parseSpotifyEmbedEntity(html) {
+  if (!html || typeof html !== 'string') return null;
+  const match = html.match(/<script\b[^>]*id\s*=\s*(["'])__NEXT_DATA__\1[^>]*>([\s\S]*?)<\/script>/i);
+  if (!match) return null;
+  try {
+    const data = JSON.parse(match[2]);
+    return data?.props?.pageProps?.state?.data?.entity || null;
+  } catch {
+    return null;
+  }
+}
+
 function spotifyMetadata(title, description) {
   const cleanedDesc = description.replace(/^(?:Listen to|Escucha|Écoutez|Hören Sie)\s+.+?\s+(?:on Spotify|en Spotify|sur Spotify)\.\s*/i, '');
   const parts = cleanedDesc.split(/[·•]/).map((part) => part.trim()).filter(Boolean);
@@ -288,9 +300,72 @@ export async function resolveStreamingMetadata(url) {
         let artist = structured?.artist || parsed.artist;
         let album = structured?.album || parsed.album;
         let year = structured?.year || parsed.year;
-        const durationSeconds = structured?.durationSeconds || 0;
+        let durationSeconds = structured?.durationSeconds || 0;
         const track = structured?.track || '';
         const genre = structured?.genre || '';
+
+        const spotifyMatch = urlObject.pathname.match(/^\/(?:intl-[a-z-]+\/)?(track|album)\/([^/]+)/i);
+        const spotifyKind = spotifyMatch?.[1]?.toLowerCase() || '';
+        const spotifyId = spotifyMatch?.[2] || '';
+
+        // Spotify's standard pages often omit JSON-LD album tracklists or track durations;
+        // the public embed page exposes them reliably in __NEXT_DATA__.
+        if (spotifyId && (spotifyKind === 'album' || !durationSeconds || !title || !artist)) {
+          try {
+            const embedHtml = await fetchStreamingPage(`https://open.spotify.com/embed/${spotifyKind}/${encodeURIComponent(spotifyId)}`);
+            const entity = parseSpotifyEmbedEntity(embedHtml);
+            if (entity?.type === 'album' && Array.isArray(entity.trackList) && entity.trackList.length > 0) {
+              const albumTitle = entity.name || title;
+              const albumArtist = entity.subtitle || artist || '';
+              const albumYear = String(entity.releaseDate?.isoString || '').match(/^\d{4}/)?.[0] || year || '';
+              const tracks = entity.trackList
+                .filter((tr) => tr?.title)
+                .map((tr, idx, arr) => {
+                  const trArtist = tr.subtitle || albumArtist;
+                  return {
+                    service: 'Spotify',
+                    title: tr.title,
+                    artist: trArtist,
+                    album: albumTitle,
+                    albumArtist,
+                    year: albumYear,
+                    track: `${idx + 1}/${arr.length}`,
+                    genre: '',
+                    durationSeconds: typeof tr.duration === 'number'
+                      ? Math.round(tr.duration / 1000)
+                      : parseDurationToSeconds(tr.duration),
+                    query: trArtist ? `${trArtist} ${tr.title}` : tr.title,
+                  };
+                });
+              if (tracks.length > 0) {
+                return {
+                  isAlbum: true,
+                  service: 'Spotify',
+                  title: albumTitle,
+                  artist: albumArtist,
+                  year: albumYear,
+                  genre: '',
+                  tracks,
+                };
+              }
+            } else if (entity?.type === 'track') {
+              if (!title && entity.name) title = entity.name;
+              if (!artist) {
+                artist = entity.artists?.map((a) => a?.name).filter(Boolean).join(', ') || entity.subtitle || '';
+              }
+              if (!year) {
+                year = String(entity.releaseDate?.isoString || '').match(/^\d{4}/)?.[0] || '';
+              }
+              if (!durationSeconds && entity.duration) {
+                durationSeconds = typeof entity.duration === 'number'
+                  ? Math.round(entity.duration / 1000)
+                  : parseDurationToSeconds(entity.duration);
+              }
+            }
+          } catch {
+            // Ignore embed fallback failure
+          }
+        }
 
         if (!title || !artist) {
           try {

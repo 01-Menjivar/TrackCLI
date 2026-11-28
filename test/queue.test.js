@@ -722,3 +722,53 @@ test('resolveStreamingMetadata asigna service "Apple Music" en el fallback JSON-
     resetMetadataCache();
   }
 });
+
+test('resolveStreamingMetadata usa el embed de Spotify (__NEXT_DATA__) como fallback para álbumes y duraciones', async () => {
+  resetMetadataCache();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const str = String(url);
+    if (str.includes('/embed/album/')) {
+      return new Response(
+        `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+          props: {
+            pageProps: {
+              state: {
+                data: {
+                  entity: {
+                    type: 'album',
+                    name: 'Random Access Memories',
+                    subtitle: 'Daft Punk',
+                    releaseDate: { isoString: '2013-05-17T00:00:00Z' },
+                    trackList: [
+                      { title: 'Give Life Back to Music', subtitle: 'Daft Punk', duration: 275386 },
+                      { title: 'The Game of Love', subtitle: 'Daft Punk', duration: 322146 },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        })}</script>`,
+        { status: 200 }
+      );
+    }
+    return new Response('<meta property="og:title" content="Listen to Random Access Memories - Album by Daft Punk | Spotify">', { status: 200 });
+  };
+
+  try {
+    const meta = await resolveStreamingMetadata('https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa');
+    assert.equal(meta.isAlbum, true);
+    assert.equal(meta.service, 'Spotify');
+    assert.equal(meta.title, 'Random Access Memories');
+    assert.equal(meta.artist, 'Daft Punk');
+    assert.equal(meta.year, '2013');
+    assert.equal(meta.tracks.length, 2);
+    assert.equal(meta.tracks[0].title, 'Give Life Back to Music');
+    assert.equal(meta.tracks[0].durationSeconds, 275);
+    assert.equal(meta.tracks[0].track, '1/2');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetMetadataCache();
+  }
+});
