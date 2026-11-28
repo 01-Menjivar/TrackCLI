@@ -276,7 +276,6 @@ export function buildYtDlpArgs(url, options = {}) {
     '--newline',
     '--progress',
     '--format', formatSelector,
-    '--extractor-args', 'youtube:player_client=web,mweb',
     '--extract-audio',
     '--audio-format', format,
     '--output', output,

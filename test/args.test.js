@@ -86,11 +86,12 @@ test('modo -m y --no-cover desactiva la descarga de portada', () => {
   assert.equal(args2.includes('--embed-thumbnail'), false);
 });
 
-test('no descarga componentes remotos de yt-dlp', () => {
+test('no descarga componentes remotos de yt-dlp ni fuerza player_client obsoleto', () => {
   const args = buildYtDlpArgs('https://example.com/watch?v=1', {
     format: 'mp3', output: '/tmp/musica',
   });
   assert.equal(args.includes('--remote-components'), false);
+  assert.equal(args.includes('--extractor-args'), false);
 });
 
 test('optimiza selector de formato m4a para evitar recodificación y previene errores HTTP 416 (--no-continue)', () => {
