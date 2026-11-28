@@ -3,7 +3,7 @@ import process from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { parseOptions, sanitizeMediaUrl, sanitizeSearchQuery } from './args.js';
 import { getConfigPath, loadConfig, resetConfig, setConfigValue } from './config.js';
-import { findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, readQueue, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, searchSongs } from './download.js';
+import { findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, readQueue, resolveStreamingMetadata, runBatchPipeline, runQueue, searchSongs } from './download.js';
 import { setupSignalHandlers, spawnTracked } from './process.js';
 import { ensureRequirements, inspectRequirements } from './requirements.js';
 import { card, color, createSpinner, header, mark, selectItemInteractive, VERSION } from './ui.js';
@@ -294,20 +294,55 @@ async function interactiveMenu(userConfig = {}) {
   }
 }
 
+async function resolveAlbumJobs(meta, concurrency, onProgress = null) {
+  let done = 0;
+  return mapConcurrent(meta.tracks, concurrency, async (trackMeta) => {
+    const metadata = {
+      ...trackMeta,
+      isAlbumTrack: true,
+      album: meta.title || trackMeta.album,
+      albumArtist: meta.artist || trackMeta.albumArtist || trackMeta.artist,
+    };
+    let job;
+    try {
+      const song = await findBestAudioSong(trackMeta.query, trackMeta.durationSeconds || 0, trackMeta.artist);
+      job = {
+        url: song.url,
+        metadata,
+        display: `${trackMeta.title} · ${trackMeta.artist || song.uploader}`,
+      };
+    } catch {
+      job = {
+        url: `ytsearch1:${trackMeta.query} audio`,
+        metadata,
+        display: `${trackMeta.title} (direct search)`,
+      };
+    }
+    done++;
+    if (onProgress) onProgress(done, meta.tracks.length, job);
+    return job;
+  });
+}
+
 async function executeDownload(tokens, userConfig = {}) {
   const { options, positional } = parseOptions(tokens, userConfig);
   if (!positional.length) throw new Error('Specify at least one link. Example: trackcli download <URL>');
   await ensureRequirements();
 
   const sanitizedPositional = positional.map((url) => isWebUrl(url) ? sanitizeMediaUrl(url, options) : sanitizeSearchQuery(url));
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 3, 6));
 
   if (sanitizedPositional.length === 1) {
     const url = sanitizedPositional[0];
     const jobs = [];
     if (isStreamingUrl(url)) {
       const spinner = createSpinner(`Extracting information from ${color.bold(url)}…`);
-      const meta = await resolveStreamingMetadata(url);
-      spinner.stop();
+      let meta;
+      try {
+        meta = await resolveStreamingMetadata(url);
+      } finally {
+        spinner.stop();
+      }
       if (!meta) {
         throw new Error(`Could not read metadata from ${url}. Make sure it is a public link.`);
       }
@@ -322,26 +357,17 @@ async function executeDownload(tokens, userConfig = {}) {
         console.log('');
 
         const albumSpinner = createSpinner(`Locating audio for ${meta.tracks.length} songs in parallel…`);
-        const resolved = await resolveBatchEntries(meta.tracks.map((t) => t.query), options, (done, total, job) => {
-          if (job?.display) {
-            albumSpinner.update(`Analyzing (${done}/${total}): ${job.display}`);
-          }
-        });
-        albumSpinner.stop();
-
-        for (let i = 0; i < meta.tracks.length; i++) {
-          const trackMeta = meta.tracks[i];
-          const matched = resolved[i];
-          jobs.push({
-            url: matched?.url || `ytsearch1:${trackMeta.query} audio`,
-            metadata: {
-              ...trackMeta,
-              isAlbumTrack: true,
-              album: meta.title || trackMeta.album,
-              albumArtist: meta.artist || trackMeta.albumArtist || trackMeta.artist,
-            },
+        let albumJobs;
+        try {
+          albumJobs = await resolveAlbumJobs(meta, Math.min(concurrency, 3), (done, total, job) => {
+            if (job?.display) {
+              albumSpinner.update(`Analyzing (${done}/${total}): ${job.display}`);
+            }
           });
+        } finally {
+          albumSpinner.stop();
         }
+        jobs.push(...albumJobs);
       } else {
         if (!meta.query) {
           throw new Error(`Could not read metadata from ${url}. Make sure it is a public track link.`);
@@ -365,30 +391,29 @@ async function executeDownload(tokens, userConfig = {}) {
 
   // Multiple URLs in download command: resolve in parallel
   const spinner = createSpinner(`Analyzing ${sanitizedPositional.length} links in parallel…`);
-  const concurrency = Math.max(1, Math.min(options.concurrency ?? 3, 6));
-  const rawJobs = await mapConcurrent(sanitizedPositional, concurrency, async (url) => {
-    if (isStreamingUrl(url)) {
-      const meta = await resolveStreamingMetadata(url);
-      if (!meta) return [{ url }];
-      if (meta.isAlbum && meta.tracks?.length) {
-        const resolved = await resolveBatchEntries(meta.tracks.map((t) => t.query), options);
-        return meta.tracks.map((trackMeta, i) => ({
-          url: resolved[i]?.url || `ytsearch1:${trackMeta.query} audio`,
-          metadata: trackMeta,
-        }));
-      }
-      if (meta.query) {
-        try {
-          const song = await findBestAudioSong(meta.query, meta.durationSeconds || 0, meta.artist);
-          return [{ url: song.url, metadata: meta }];
-        } catch {
-          return [{ url: `ytsearch1:${meta.query} audio`, metadata: meta }];
+  let rawJobs;
+  try {
+    rawJobs = await mapConcurrent(sanitizedPositional, concurrency, async (url) => {
+      if (isStreamingUrl(url)) {
+        const meta = await resolveStreamingMetadata(url);
+        if (!meta) return [{ url }];
+        if (meta.isAlbum && meta.tracks?.length) {
+          return resolveAlbumJobs(meta, Math.min(concurrency, 3));
+        }
+        if (meta.query) {
+          try {
+            const song = await findBestAudioSong(meta.query, meta.durationSeconds || 0, meta.artist);
+            return [{ url: song.url, metadata: meta }];
+          } catch {
+            return [{ url: `ytsearch1:${meta.query} audio`, metadata: meta }];
+          }
         }
       }
-    }
-    return [{ url }];
-  });
-  spinner.stop();
+      return [{ url }];
+    });
+  } finally {
+    spinner.stop();
+  }
 
   const jobs = rawJobs.flat().filter(Boolean);
   await executeQueue(jobs, options, true);
@@ -398,7 +423,7 @@ async function executeBatch(filename, tokens, userConfig = {}) {
   if (!filename || filename.startsWith('--')) throw new Error('Specify the .txt file. Example: trackcli batch list.txt');
   const { options, positional } = parseOptions(tokens, userConfig);
   if (positional.length) throw new Error('The file name must immediately follow batch.');
-  const entries = await readQueue(filename);
+  const entries = await readQueue(filename, options);
   console.log(mark('info', `${color.bold(entries.length)} item${entries.length === 1 ? '' : 's'} in ${color.dim(filename)} (concurrency: ${options.concurrency})\n`));
   await ensureRequirements();
 
@@ -569,7 +594,13 @@ async function executeConfig(tokens) {
       throw new Error('Usage: trackcli config set <key> <value>. Example: trackcli config set format m4a');
     }
     const updated = await setConfigValue(key, value);
-    console.log(mark('success', `Configuration updated: ${color.bold(key)} = ${color.bold(String(updated[key]))}\n`));
+    const canonicalKeyMap = {
+      thumbnail: 'cover',
+      minimal: 'cover',
+      force: 'overwrite',
+    };
+    const displayKey = canonicalKeyMap[key] || key;
+    console.log(mark('success', `Configuration updated: ${color.bold(displayKey)} = ${color.bold(String(updated[displayKey]))}\n`));
     return;
   }
 

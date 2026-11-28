@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ask, run } from '../src/cli.js';
 
 test('Smart CLI Routing: detecta y procesa ayuda y versión', async () => {
@@ -57,5 +60,32 @@ test('ask: cancela con Esc devolviendo null en entornos TTY', async () => {
     assert.equal(result, null);
   } finally {
     process.stdin.isTTY = originalIsTTY;
+  }
+});
+
+test('config set muestra la clave canónica y valor real al usar alias como minimal o force', async () => {
+  const tempDir = await mkdtemp(join(tmpdir(), 'trackcli-cli-config-'));
+  const originalEnv = process.env.TRACKCLI_CONFIG_DIR;
+  const originalLog = console.log;
+  let logOut = '';
+  process.env.TRACKCLI_CONFIG_DIR = tempDir;
+  console.log = (...args) => { logOut += args.join(' ') + '\n'; };
+
+  try {
+    await run(['config', 'set', 'minimal', 'true']);
+    assert.ok(logOut.includes('cover'));
+    assert.ok(logOut.includes('false'));
+    assert.ok(!logOut.includes('undefined'));
+
+    logOut = '';
+    await run(['config', 'set', 'force', 'true']);
+    assert.ok(logOut.includes('overwrite'));
+    assert.ok(logOut.includes('true'));
+    assert.ok(!logOut.includes('undefined'));
+  } finally {
+    console.log = originalLog;
+    if (originalEnv === undefined) delete process.env.TRACKCLI_CONFIG_DIR;
+    else process.env.TRACKCLI_CONFIG_DIR = originalEnv;
+    await rm(tempDir, { recursive: true, force: true });
   }
 });
