@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 Write-Host ""
 Write-Host "  TrackCLI - Automatic Installer for Windows" -ForegroundColor Cyan
@@ -45,7 +45,14 @@ if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
 
 # 4. Install TrackCLI
 Write-Host "› Installing TrackCLI..." -ForegroundColor Gray
+$isTrackCliRepo = $false
 if (Test-Path ".\package.json") {
+    try {
+        $pkg = Get-Content ".\package.json" -Raw | ConvertFrom-Json
+        if ($pkg.name -eq "trackcli") { $isTrackCliRepo = $true }
+    } catch {}
+}
+if ($isTrackCliRepo) {
     npm link
 } else {
     npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.3.tar.gz

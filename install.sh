@@ -27,16 +27,21 @@ install_package() {
   local pkg_apt="$2"
   local pkg_dnf="$3"
   local pkg_pacman="$4"
+  local -a pkgs=()
 
   if command -v brew >/dev/null 2>&1; then
-    brew install "$pkg_brew"
+    read -r -a pkgs <<< "$pkg_brew"
+    brew install "${pkgs[@]}"
   elif command -v apt-get >/dev/null 2>&1; then
+    read -r -a pkgs <<< "$pkg_apt"
     run_elevated apt-get update -qq
-    run_elevated apt-get install -y -qq "$pkg_apt"
+    run_elevated apt-get install -y -qq "${pkgs[@]}"
   elif command -v dnf >/dev/null 2>&1; then
-    run_elevated dnf install -y -q "$pkg_dnf"
+    read -r -a pkgs <<< "$pkg_dnf"
+    run_elevated dnf install -y -q "${pkgs[@]}"
   elif command -v pacman >/dev/null 2>&1; then
-    run_elevated pacman -Sy --needed --noconfirm "$pkg_pacman"
+    read -r -a pkgs <<< "$pkg_pacman"
+    run_elevated pacman -Sy --needed --noconfirm "${pkgs[@]}"
   else
     return 1
   fi
