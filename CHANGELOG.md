@@ -5,6 +5,19 @@ All notable changes to TrackCLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-11-28
+
+### Fixed
+- **Linux installer package splitting**: Split multi-package strings (`nodejs npm`) into separate arguments in `install.sh` so `apt-get`, `dnf`, and `pacman` install Node.js reliably on clean systems.
+- **Windows installer repository check**: Verify `package.json` belongs to `"trackcli"` before running `npm link` in `install.ps1`.
+- **Batch playlist preservation**: Forward parsed CLI/config options to `readQueue` in `executeBatch` so `--playlist` and `config set playlist true` preserve `&list=` parameters.
+- **Home directory (`~`) expansion**: Expand leading `~` and `~/` in output paths across CLI flags, global configuration, and download targets.
+- **Direct album download resolution**: Use duration and artist metadata when scoring album tracks in `executeDownload` and keep track metadata aligned 1:1.
+- **Spinner cleanup**: Wrap streaming metadata and batch resolution spinners in `try/finally` blocks to prevent runaway intervals on errors in interactive mode.
+- **Config alias confirmation**: Print the canonical key and updated value (e.g. `cover`, `overwrite`) when using aliases like `minimal`, `thumbnail`, or `force` in `trackcli config set`.
+- **Single-album batch progress**: Detect concurrent downloads dynamically in `runBatchPipeline` so single-entry album batches do not overlap terminal progress bars.
+- **Apple Music JSON-LD fallback label**: Preserve `"Apple Music"` as the `service` label instead of hardcoding `"Spotify"` when parsing album JSON-LD.
+
 ## [0.2.3] - 2026-10-09
 
 ### Performance & Added

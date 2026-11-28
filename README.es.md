@@ -29,7 +29,7 @@ La mayoría de descargadores de música desde YouTube presentan un gran problema
 4. Extrae el audio con concurrencia controlada e incrusta la **carátula en alta definición y etiquetas ID3 completas**.
 
 ```text
-◆ TrackCLI v0.2.3 · audio extractor
+◆ TrackCLI v0.2.4 · audio extractor
 
 ╭──────────────────────────────────────────────────────────╮
 │ ✦ Álbum de Spotify detectado (12 pistas)                 │
@@ -166,7 +166,7 @@ trackcli doctor
 
 ### Instalador automático (macOS / Linux)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.3/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.4/install.sh | bash
 ```
 
 ### Instalador automático (Windows)
@@ -178,14 +178,14 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 Luego ejecutar el instalador:
 ```powershell
-irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.3/install.ps1 | iex
+irm https://raw.githubusercontent.com/01-Menjivar/TrackCLI/v0.2.4/install.ps1 | iex
 ```
 
 > **Nota:** Windows bloquea por defecto la ejecución de scripts en PowerShell. Configurar `RemoteSigned` en el ámbito `CurrentUser` (no requiere permisos de administrador) es necesario para que tanto `npm` como el propio comando `trackcli` puedan ejecutarse sin restricciones de seguridad.
 
 ### Instalación global con npm
 ```bash
-npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.3.tar.gz
+npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.4.tar.gz
 ```
 
 ---
