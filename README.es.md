@@ -32,22 +32,22 @@ La mayoría de descargadores de música desde YouTube presentan un gran problema
 ◆ TrackCLI v0.2.4 · audio extractor
 
 ╭──────────────────────────────────────────────────────────╮
-│ ✦ Álbum de Spotify detectado (12 pistas)                 │
-│   Álbum    Random Access Memories                        │
-│   Artista  Daft Punk                                     │
-│   Año      2013                                          │
-│   Pistas   12 canciones                                  │
+│ ✦ Spotify album detected (12 tracks)                     │
+│   Album    Random Access Memories                        │
+│   Artist   Daft Punk                                     │
+│   Year     2013                                          │
+│   Tracks   12 songs                                      │
 ╰──────────────────────────────────────────────────────────╯
 
-  ████████████████ 100.0% · 3.4MiB/s · [1/12] Daft Punk - Give Life Back to Music
-  ✔ [#1] Daft Punk - Give Life Back to Music.mp3
-  ████████████████ 100.0% · 4.1MiB/s · [2/12] Daft Punk - The Game of Love
-  ✔ [#2] Daft Punk - The Game of Love.mp3
+› Destination: /Music
+
+✔ [1/12] 01 - Give Life Back to Music.mp3
+✔ [2/12] 02 - The Game of Love.mp3
 
 ╭──────────────────────────────────────────────────────────╮
-│ ✔ Descarga completada                                    │
-│   Pistas   12 descargadas (18.4s)                        │
-│   Destino  /Music/Daft Punk - Random Access Memories     │
+│ ✔ Download completed                                     │
+│   Tracks   12 downloaded (18.4s)                         │
+│   Output   /Music                                        │
 ╰──────────────────────────────────────────────────────────╯
 ```
 
@@ -56,10 +56,10 @@ La mayoría de descargadores de música desde YouTube presentan un gran problema
 ## Características destacadas
 
 - **Garantía de audio de estudio:** Penaliza videoclips con diálogos o efectos; prioriza lanzamientos oficiales de discográfica (*Topic*) con verificación de duración oficial (±2s).
-- **Etiquetado ID3 impecable:** Título, artista, álbum, número de pista, año y carátula incrustados directamente en el archivo final.
+- **Etiquetado ID3 impecable:** Título, artista, álbum, número de pista, año y carátula incrustados directamente en contenedores MP3 y M4A.
 - **Doble modo de interacción:** Ejecuta `trackcli` sin argumentos para abrir un menú interactivo navegable con flechas (`↑` / `↓` / `Enter`), o utiliza flags y subcomandos para automatización.
 - **Despacho inteligente (Smart Routing):** Pega cualquier URL, archivo `.txt` o nombre de canción sin tener que recordar subcomandos obligatorios (`search`, `download`, `batch`).
-- **Pipeline concurrente:** Cola de procesamiento con velocidad controlada y mitigación automática de bloqueos temporales de YouTube (HTTP 429).
+- **Pipeline concurrente:** Cola de procesamiento con concurrencia controlada, arranque escalonado de workers y diagnóstico claro ante límites temporales de YouTube (HTTP 429 / 403).
 - **Formatos honestos sin falsas promesas:** Opus puro (stream nativo sin recodificar), AAC/M4A de alta calidad (ecosistema Apple) o MP3 universal (autos y equipos DJ). Sin reescalados inflados.
 - **Cero dependencias de producción en npm:** Desarrollado con APIs nativas de Node.js ESM. Rápido, ligero y auditable.
 
@@ -288,6 +288,9 @@ trackcli config set overwrite true
 # Descargar playlists completas por defecto al pegar enlaces con &list= (true | false)
 trackcli config set playlist true
 
+# Ver ruta del archivo config.json
+trackcli config path
+
 # Restablecer valores predeterminados
 trackcli config reset
 ```
@@ -301,9 +304,9 @@ trackcli config reset
 | `--format` | | Formato de salida del audio. | `opus`, `m4a`, `mp3` | `mp3` |
 | `--output` | `-o` | Carpeta de destino donde se guardarán los archivos. | `<directorio>` | `./trackcli-downloads` |
 | `--concurrency` | `-c` | Número de descargas simultáneas en colas y álbumes. | `1` a `6` (recomendado: `3`) | `3` |
-| `--no-cover` | `-m` | Descarga rápida de audio sin incrustar portada. | Booleano | `false` |
-| `--overwrite` | `-f` | Sobrescribe archivos si ya existen en el destino. | Booleano | `false` |
-| `--playlist` | | Fuerza la descarga de playlist completa en URLs con `&list=`. | Booleano | `false` |
+| `--no-cover` / `--cover` | `-m` | Desactiva o fuerza la incrustación de portada (MP3/M4A). | Booleano | Portada activa |
+| `--overwrite` / `--no-overwrite` | `-f` | Sobrescribe u omite archivos si ya existen en el destino. | Booleano | `false` |
+| `--playlist` / `--no-playlist` | | Fuerza o desactiva la descarga de playlist completa en URLs con `&list=`. | Booleano | `false` |
 
 ---
 

@@ -39,15 +39,15 @@ Most music downloaders from YouTube give you **music videos with 30-second dialo
 │   Tracks   12 songs                                      │
 ╰──────────────────────────────────────────────────────────╯
 
-  ████████████████ 100.0% · 3.4MiB/s · [1/12] Daft Punk - Give Life Back to Music
-  ✔ [#1] Daft Punk - Give Life Back to Music.mp3
-  ████████████████ 100.0% · 4.1MiB/s · [2/12] Daft Punk - The Game of Love
-  ✔ [#2] Daft Punk - The Game of Love.mp3
+› Destination: /Music
+
+✔ [1/12] 01 - Give Life Back to Music.mp3
+✔ [2/12] 02 - The Game of Love.mp3
 
 ╭──────────────────────────────────────────────────────────╮
 │ ✔ Download completed                                     │
 │   Tracks   12 downloaded (18.4s)                         │
-│   Output   /Music/Daft Punk - Random Access Memories     │
+│   Output   /Music                                        │
 ╰──────────────────────────────────────────────────────────╯
 ```
 
@@ -59,7 +59,7 @@ Most music downloaders from YouTube give you **music videos with 30-second dialo
 - **Accurate ID3 Tagging:** Embeds title, artist, album, track number, year, and high-res cover art straight into MP3 and M4A containers.
 - **Dual Interaction Modes:** Run `trackcli` without arguments for a keyboard-navigable interactive menu (`↑` / `↓` / `Enter`), or use direct CLI flags and automated pipelines.
 - **Smart CLI Routing:** Pass any URL, file (`.txt`), or song name without having to remember specific subcommands (`search`, `download`, `batch`).
-- **Concurrent Pipeline:** Worker queue with controlled concurrency and automated YouTube rate-limit mitigation (HTTP 429 backoff).
+- **Concurrent Pipeline:** Worker queue with controlled concurrency, staggered worker startup, and clear YouTube rate-limit diagnostics (HTTP 429 / 403).
 - **Honest Audio Formats:** Pure untouched Opus (direct stream, highest fidelity), high-quality AAC/M4A (Apple ecosystem), or universal MP3 (car stereos and DJ software). No fake upscaling.
 - **Zero NPM Dependencies:** Written in 100% native Node.js ESM. Fast, auditable, and lightweight.
 
@@ -288,6 +288,9 @@ trackcli config set overwrite true
 # Download full playlists by default when pasting URLs with &list= (true | false)
 trackcli config set playlist true
 
+# Display path to config.json
+trackcli config path
+
 # Reset settings to factory defaults
 trackcli config reset
 ```
@@ -301,9 +304,9 @@ trackcli config reset
 | `--format` | | Audio output format. | `opus`, `m4a`, `mp3` | `mp3` |
 | `--output` | `-o` | Output directory where files are saved. | `<directory>` | `./trackcli-downloads` |
 | `--concurrency` | `-c` | Number of concurrent downloads in queues and albums. | `1` to `6` (recommended: `3`) | `3` |
-| `--no-cover` | `-m` | Fast download without embedding cover art. | Boolean flag | `false` |
-| `--overwrite` | `-f` | Overwrite files if they already exist at destination. | Boolean flag | `false` |
-| `--playlist` | | Force downloading entire playlist on URLs with `&list=`. | Boolean flag | `false` |
+| `--no-cover` / `--cover` | `-m` | Disable or force cover art embedding (MP3/M4A). | Boolean flag | Cover enabled |
+| `--overwrite` / `--no-overwrite` | `-f` | Overwrite or skip files if they already exist at destination. | Boolean flag | `false` |
+| `--playlist` / `--no-playlist` | | Force or disable downloading entire playlists on URLs with `&list=`. | Boolean flag | `false` |
 
 ---
 
