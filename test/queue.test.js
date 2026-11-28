@@ -674,3 +674,51 @@ test('runBatchPipeline procesa álbumes de streaming emitiendo pistas en flujo c
     resetMetadataCache();
   }
 });
+
+test('readQueue respeta options.playlist al sanitizar enlaces de YouTube con list=', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'trackcli-test-'));
+  const filename = join(directory, 'playlist.txt');
+  await writeFile(filename, 'https://www.youtube.com/watch?v=abc&list=PL12345&index=2\n');
+
+  assert.deepEqual(
+    await readQueue(filename, { playlist: false }),
+    ['https://www.youtube.com/watch?v=abc']
+  );
+  assert.deepEqual(
+    await readQueue(filename, { playlist: true }),
+    ['https://www.youtube.com/watch?v=abc&list=PL12345']
+  );
+});
+
+test('resolveStreamingMetadata asigna service "Apple Music" en el fallback JSON-LD de álbum', async () => {
+  resetMetadataCache();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('itunes.apple.com')) {
+      return new Response('', { status: 500 });
+    }
+    return new Response([
+      '<script type="application/ld+json">',
+      JSON.stringify({
+        '@type': 'MusicAlbum',
+        name: 'Random Access Memories',
+        byArtist: [{ name: 'Daft Punk' }],
+        datePublished: '2013-05-17',
+        track: [
+          { '@type': 'MusicRecording', name: 'Give Life Back to Music', duration: 'PT4M34S', position: 1 },
+        ],
+      }),
+      '</script>',
+    ].join(''), { status: 200 });
+  };
+
+  try {
+    const meta = await resolveStreamingMetadata('https://music.apple.com/us/album/random-access-memories/617154241');
+    assert.equal(meta.isAlbum, true);
+    assert.equal(meta.service, 'Apple Music');
+    assert.equal(meta.tracks[0].service, 'Apple Music');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetMetadataCache();
+  }
+});

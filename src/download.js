@@ -1,6 +1,6 @@
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { buildYtDlpArgs, sanitizeMediaUrl, sanitizeSearchQuery } from './args.js';
+import { buildYtDlpArgs, expandHomePath, sanitizeMediaUrl, sanitizeSearchQuery } from './args.js';
 import { spawnTracked } from './process.js';
 import { ytDlpCommand } from './requirements.js';
 import { color, createSpinner, endProgress, mark, progress } from './ui.js';
@@ -99,7 +99,7 @@ export function parseDurationToSeconds(duration) {
   return 0;
 }
 
-function structuredMusicMetadata(html) {
+function structuredMusicMetadata(html, service = 'Spotify') {
   const scriptPattern = /<script\b[^>]*type\s*=\s*(["'])application\/ld\+json\1[^>]*>([\s\S]*?)<\/script>/gi;
   const visit = (value) => {
     if (!value || typeof value !== 'object') return null;
@@ -140,7 +140,7 @@ function structuredMusicMetadata(html) {
         const trDuration = tr.duration || tr.item?.duration || '';
         const trPosition = tr.position || tr.item?.position || (i + 1);
         tracks.push({
-          service: 'Spotify',
+          service,
           title: trName,
           artist: trArtist,
           album: albumTitle,
@@ -156,7 +156,7 @@ function structuredMusicMetadata(html) {
       if (albumTitle && tracks.length > 0) {
         return {
           isAlbum: true,
-          service: 'Spotify',
+          service,
           title: albumTitle,
           artist: albumArtist,
           year: albumYear,
@@ -275,7 +275,7 @@ export async function resolveStreamingMetadata(url) {
     if (urlObject.hostname === 'open.spotify.com') {
       try {
         const html = await fetchStreamingPage(url);
-        const structured = structuredMusicMetadata(html);
+        const structured = structuredMusicMetadata(html, 'Spotify');
         if (structured?.isAlbum) {
           return structured;
         }
@@ -421,7 +421,7 @@ export async function resolveStreamingMetadata(url) {
 
     try {
       const html = await fetchStreamingPage(url);
-      const structured = structuredMusicMetadata(html);
+      const structured = structuredMusicMetadata(html, 'Apple Music');
       if (structured?.isAlbum) {
         return structured;
       }
@@ -872,9 +872,10 @@ function cleanTitle(raw) {
 }
 
 export async function downloadOne(url, options = {}, position) {
-  await mkdir(options.output, { recursive: true });
+  const outputDir = resolve(expandHomePath(options.output || 'trackcli-downloads'));
+  await mkdir(outputDir, { recursive: true });
 
-  const args = buildYtDlpArgs(url, options);
+  const args = buildYtDlpArgs(url, { ...options, output: outputDir });
   const child = spawnTracked(ytDlpCommand, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: Boolean(process.platform === 'win32' && process.env.TRACKCLI_TEST_SHELL),
@@ -957,7 +958,7 @@ function dedupeJobs(jobs) {
 
 export async function runQueue(jobs, options = {}) {
   jobs = dedupeJobs(jobs);
-  const output = resolve(options.output);
+  const output = resolve(expandHomePath(options.output || 'trackcli-downloads'));
   await mkdir(output, { recursive: true });
   const concurrency = normalizeConcurrency(options.concurrency);
   const isConcurrent = jobs.length > 1;
@@ -994,7 +995,7 @@ export async function runQueue(jobs, options = {}) {
 }
 
 export async function runBatchPipeline(entries, options = {}) {
-  const output = resolve(options.output);
+  const output = resolve(expandHomePath(options.output || 'trackcli-downloads'));
   await mkdir(output, { recursive: true });
 
   const sanitizedEntries = entries.map((entry) => {
@@ -1022,6 +1023,7 @@ export async function runBatchPipeline(entries, options = {}) {
   };
 
   let downloadIndex = 0;
+  let activeDownloads = 0;
 
   let entryIndex = 0;
   const resolveWorker = async () => {
@@ -1160,7 +1162,9 @@ export async function runBatchPipeline(entries, options = {}) {
       if (!job) continue;
 
       const label = `[#${jobPos}]`;
-      const jobOptions = { ...options, output, metadata: job.metadata, isConcurrent };
+      const jobIsConcurrent = isConcurrent || readyJobs.length > 0 || activeDownloads > 0;
+      const jobOptions = { ...options, output, metadata: job.metadata, isConcurrent: jobIsConcurrent };
+      activeDownloads++;
       try {
         const result = await downloadOne(job.url, jobOptions, label);
         results.push({ ...result, display: job.display, ok: true, jobIndex: jobPos - 1 });
@@ -1169,6 +1173,8 @@ export async function runBatchPipeline(entries, options = {}) {
       } catch (error) {
         results.push({ url: job.url, display: job.display, ok: false, error: error.message, jobIndex: jobPos - 1 });
         console.error(mark('error', `${color.bold(label)} ${error.message}`));
+      } finally {
+        activeDownloads--;
       }
     }
   };
