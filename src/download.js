@@ -20,7 +20,7 @@ export function isStreamingUrl(value) {
   if (!isWebUrl(value)) return false;
   try {
     const url = new URL(value);
-    const spotify = url.hostname === 'open.spotify.com' && /^\/(?:intl-[a-z-]+\/)?(?:track|album)\/[^/]+\/?$/i.test(url.pathname);
+    const spotify = url.hostname === 'open.spotify.com' && /^\/(?:intl-[a-z-]+\/)?(?:track|album|playlist)\/[^/]+\/?$/i.test(url.pathname);
     const apple = /(^|\.)music\.apple\.com$/i.test(url.hostname)
       && /^\/[a-z]{2}(?:-[a-z]{2})?\/(?:song\/[^/]+\/\d+|album\/(?:[^/]+\/)?\d+)\/?$/i.test(url.pathname);
     return Boolean(spotify || apple);
@@ -304,24 +304,59 @@ export async function resolveStreamingMetadata(url) {
         const track = structured?.track || '';
         const genre = structured?.genre || '';
 
-        const spotifyMatch = urlObject.pathname.match(/^\/(?:intl-[a-z-]+\/)?(track|album)\/([^/]+)/i);
+        const spotifyMatch = urlObject.pathname.match(/^\/(?:intl-[a-z-]+\/)?(track|album|playlist)\/([^/]+)/i);
         const spotifyKind = spotifyMatch?.[1]?.toLowerCase() || '';
         const spotifyId = spotifyMatch?.[2] || '';
 
-        // Spotify's standard pages often omit JSON-LD album tracklists or track durations;
+        // Spotify's standard pages often omit JSON-LD album/playlist tracklists or track durations;
         // the public embed page exposes them reliably in __NEXT_DATA__.
-        if (spotifyId && (spotifyKind === 'album' || !durationSeconds || !title || !artist)) {
+        if (spotifyId && (spotifyKind === 'album' || spotifyKind === 'playlist' || !durationSeconds || !title || !artist)) {
           try {
             const embedHtml = await fetchStreamingPage(`https://open.spotify.com/embed/${spotifyKind}/${encodeURIComponent(spotifyId)}`);
             const entity = parseSpotifyEmbedEntity(embedHtml);
-            if (entity?.type === 'album' && Array.isArray(entity.trackList) && entity.trackList.length > 0) {
+            if (entity?.type === 'playlist' && Array.isArray(entity.trackList) && entity.trackList.length > 0) {
+              const playlistTitle = entity.name || title || 'Spotify Playlist';
+              const playlistCreator = String(entity.subtitle || artist || '').replace(/\u00a0/g, ' ').trim();
+              const tracks = entity.trackList
+                .filter((tr) => tr?.title)
+                .map((tr, idx, arr) => {
+                  const trArtist = String(tr.subtitle || '').replace(/\u00a0/g, ' ').trim();
+                  return {
+                    service: 'Spotify',
+                    isPlaylistTrack: true,
+                    playlistName: playlistTitle,
+                    title: tr.title,
+                    artist: trArtist,
+                    album: '',
+                    albumArtist: '',
+                    year: '',
+                    track: `${idx + 1}/${arr.length}`,
+                    genre: '',
+                    durationSeconds: typeof tr.duration === 'number'
+                      ? Math.round(tr.duration / 1000)
+                      : parseDurationToSeconds(tr.duration),
+                    query: trArtist ? `${trArtist} ${tr.title}` : tr.title,
+                  };
+                });
+              if (tracks.length > 0) {
+                return {
+                  isPlaylist: true,
+                  service: 'Spotify',
+                  title: playlistTitle,
+                  artist: playlistCreator,
+                  year: '',
+                  genre: '',
+                  tracks,
+                };
+              }
+            } else if (entity?.type === 'album' && Array.isArray(entity.trackList) && entity.trackList.length > 0) {
               const albumTitle = entity.name || title;
-              const albumArtist = entity.subtitle || artist || '';
+              const albumArtist = String(entity.subtitle || artist || '').replace(/\u00a0/g, ' ').trim();
               const albumYear = String(entity.releaseDate?.isoString || '').match(/^\d{4}/)?.[0] || year || '';
               const tracks = entity.trackList
                 .filter((tr) => tr?.title)
                 .map((tr, idx, arr) => {
-                  const trArtist = tr.subtitle || albumArtist;
+                  const trArtist = String(tr.subtitle || albumArtist).replace(/\u00a0/g, ' ').trim();
                   return {
                     service: 'Spotify',
                     title: tr.title,
@@ -865,37 +900,40 @@ export async function resolveBatchEntries(entries, options = {}, onProgress = nu
     let job = null;
     if (isStreamingUrl(entry)) {
       const meta = await resolveStreamingMetadata(entry);
-      if (meta?.isAlbum && meta.tracks?.length) {
-        const albumConcurrency = concurrency;
-        const albumJobs = await mapConcurrent(meta.tracks, albumConcurrency, async (tr) => {
-          try {
-            const song = await findBestAudioSong(tr.query, tr.durationSeconds || 0, tr.artist);
-            return {
-              url: song.url,
-              metadata: {
+      if ((meta?.isAlbum || meta?.isPlaylist) && meta.tracks?.length) {
+        const collectionConcurrency = concurrency;
+        const collectionJobs = await mapConcurrent(meta.tracks, collectionConcurrency, async (tr) => {
+          const trackMetadata = meta.isPlaylist
+            ? {
+                ...tr,
+                isPlaylistTrack: true,
+                playlistName: meta.title || tr.playlistName,
+              }
+            : {
                 ...tr,
                 isAlbumTrack: true,
                 album: meta.title || tr.album,
                 albumArtist: meta.artist || tr.albumArtist || tr.artist,
-              },
+              };
+          try {
+            const song = await findBestAudioSong(tr.query, tr.durationSeconds || 0, tr.artist);
+            return {
+              url: song.url,
+              metadata: trackMetadata,
               display: `${tr.title} · ${tr.artist || song.uploader} [${meta.service} - ${meta.title}]`,
             };
           } catch {
             return {
               url: `ytsearch1:${tr.query} audio`,
-              metadata: {
-                ...tr,
-                isAlbumTrack: true,
-                album: meta.title || tr.album,
-                albumArtist: meta.artist || tr.albumArtist || tr.artist,
-              },
+              metadata: trackMetadata,
               display: `${tr.title} (direct search) [${meta.title}]`,
             };
           }
         });
         resolvedCount++;
-        if (onProgress) onProgress(resolvedCount, entries.length, { display: `Album: ${meta.title} (${meta.tracks.length} tracks)` }, entry);
-        return albumJobs;
+        const kindLabel = meta.isPlaylist ? 'Playlist' : 'Album';
+        if (onProgress) onProgress(resolvedCount, entries.length, { display: `${kindLabel}: ${meta.title} (${meta.tracks.length} tracks)` }, entry);
+        return collectionJobs;
       }
 
       if (meta && meta.query) {
@@ -1109,30 +1147,32 @@ export async function runBatchPipeline(entries, options = {}) {
         let jobList = [];
         if (isStreamingUrl(entry)) {
           const meta = await resolveStreamingMetadata(entry);
-          if (meta?.isAlbum && meta.tracks?.length) {
+          if ((meta?.isAlbum || meta?.isPlaylist) && meta.tracks?.length) {
             await mapConcurrent(meta.tracks, searchConcurrency, async (tr) => {
+              const trackMetadata = meta.isPlaylist
+                ? {
+                    ...tr,
+                    isPlaylistTrack: true,
+                    playlistName: meta.title || tr.playlistName,
+                  }
+                : {
+                    ...tr,
+                    isAlbumTrack: true,
+                    album: meta.title || tr.album,
+                    albumArtist: meta.artist || tr.albumArtist || tr.artist,
+                  };
               let job = null;
               try {
                 const song = await findBestAudioSong(tr.query, tr.durationSeconds || 0, tr.artist);
                 job = {
                   url: song.url,
-                  metadata: {
-                    ...tr,
-                    isAlbumTrack: true,
-                    album: meta.title || tr.album,
-                    albumArtist: meta.artist || tr.albumArtist || tr.artist,
-                  },
+                  metadata: trackMetadata,
                   display: `${tr.title} · ${tr.artist || song.uploader} [${meta.service} - ${meta.title}]`,
                 };
               } catch {
                 job = {
                   url: `ytsearch1:${tr.query} audio`,
-                  metadata: {
-                    ...tr,
-                    isAlbumTrack: true,
-                    album: meta.title || tr.album,
-                    albumArtist: meta.artist || tr.albumArtist || tr.artist,
-                  },
+                  metadata: trackMetadata,
                   display: `${tr.title} (direct search) [${meta.title}]`,
                 };
               }

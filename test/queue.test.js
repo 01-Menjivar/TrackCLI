@@ -772,3 +772,55 @@ test('resolveStreamingMetadata usa el embed de Spotify (__NEXT_DATA__) como fall
     resetMetadataCache();
   }
 });
+
+test('isStreamingUrl y resolveStreamingMetadata soportan playlists públicas de Spotify', async () => {
+  assert.equal(isStreamingUrl('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'), true);
+  assert.equal(isStreamingUrl('https://open.spotify.com/intl-es/playlist/37i9dQZF1DXcBWIGoYBM5M'), true);
+
+  resetMetadataCache();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const str = String(url);
+    if (str.includes('/embed/playlist/')) {
+      return new Response(
+        `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+          props: {
+            pageProps: {
+              state: {
+                data: {
+                  entity: {
+                    type: 'playlist',
+                    name: 'Road Trip',
+                    subtitle: 'Spotify',
+                    trackList: [
+                      { title: 'Babydoll', subtitle: 'Jamie Miller', duration: 178822 },
+                      { title: 'BbY WOW', subtitle: 'KAROL G,\u00a0Judeline', duration: 225834 },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        })}</script>`,
+        { status: 200 }
+      );
+    }
+    return new Response('<meta property="og:title" content="Road Trip">', { status: 200 });
+  };
+
+  try {
+    const meta = await resolveStreamingMetadata('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
+    assert.equal(meta.isPlaylist, true);
+    assert.equal(meta.service, 'Spotify');
+    assert.equal(meta.title, 'Road Trip');
+    assert.equal(meta.artist, 'Spotify');
+    assert.equal(meta.tracks.length, 2);
+    assert.equal(meta.tracks[0].isPlaylistTrack, true);
+    assert.equal(meta.tracks[0].playlistName, 'Road Trip');
+    assert.equal(meta.tracks[0].durationSeconds, 179);
+    assert.equal(meta.tracks[1].artist, 'KAROL G, Judeline');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetMetadataCache();
+  }
+});

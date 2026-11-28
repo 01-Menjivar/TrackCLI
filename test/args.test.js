@@ -270,3 +270,25 @@ test('expandHomePath expande "~" y "~/" al directorio home del usuario', () => {
   const output = args[args.indexOf('--output') + 1];
   assert.equal(output, path.join(homedir(), 'Music', '%(title)s.%(ext)s'));
 });
+
+test('buildYtDlpArgs organiza pistas de playlist en carpeta propia sin sobreescribir el tag track', () => {
+  const args = buildYtDlpArgs('https://example.com/track', {
+    format: 'mp3',
+    output: '/Music',
+    metadata: {
+      isPlaylistTrack: true,
+      playlistName: 'Road Trip',
+      title: 'Babydoll',
+      artist: 'Jamie Miller',
+      track: '1/50',
+    },
+  });
+
+  const outIdx = args.indexOf('--output');
+  assert.equal(args[outIdx + 1], path.join('/Music', 'Road Trip', '01 - Jamie Miller - Babydoll.%(ext)s'));
+  const ppIdx = args.indexOf('--postprocessor-args');
+  assert.ok(ppIdx !== -1);
+  assert.ok(args[ppIdx + 1].includes('title="Babydoll"'));
+  assert.ok(args[ppIdx + 1].includes('artist="Jamie Miller"'));
+  assert.equal(args[ppIdx + 1].includes('-metadata track='), false);
+});

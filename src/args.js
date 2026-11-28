@@ -246,12 +246,20 @@ export function buildYtDlpArgs(url, options = {}) {
 
   if (options.metadata) {
     const meta = options.metadata;
-    const isAlbum = Boolean(meta.isAlbumTrack || (meta.album && meta.track));
+    const isPlaylist = Boolean(meta.isPlaylistTrack && meta.playlistName);
+    const isAlbum = !isPlaylist && Boolean(meta.isAlbumTrack || (meta.album && meta.track));
     const artist = escapeOutputTemplate(sanitizePathSegment(meta.artist || meta.albumArtist || ''));
     const title = escapeOutputTemplate(sanitizePathSegment(meta.title || ''));
     const album = escapeOutputTemplate(sanitizePathSegment(meta.album || ''));
 
-    if (isAlbum && (album || artist)) {
+    if (isPlaylist) {
+      const folderName = escapeOutputTemplate(sanitizePathSegment(meta.playlistName));
+      const trackRaw = String(meta.track || '').split('/')[0].trim();
+      const trackNum = parseInt(trackRaw, 10);
+      const trackPrefix = !isNaN(trackNum) && trackNum > 0 ? `${String(trackNum).padStart(2, '0')} - ` : '';
+      const baseName = artist && title ? `${artist} - ${title}` : (title || '%(title)s');
+      output = path.join(baseOutput, folderName, `${trackPrefix}${baseName}.%(ext)s`);
+    } else if (isAlbum && (album || artist)) {
       const folderName = artist && album ? `${artist} - ${album}` : (album || artist);
       const trackRaw = String(meta.track || '').split('/')[0].trim();
       const trackNum = parseInt(trackRaw, 10);
@@ -309,7 +317,7 @@ export function buildYtDlpArgs(url, options = {}) {
     if (meta.artist) ffmpegArgs.push(`-metadata artist="${escapeFfmpegMetadata(meta.artist)}"`);
     if (meta.album) ffmpegArgs.push(`-metadata album="${escapeFfmpegMetadata(meta.album)}"`);
     if (meta.year) ffmpegArgs.push(`-metadata date="${escapeFfmpegMetadata(meta.year)}"`);
-    if (meta.track) ffmpegArgs.push(`-metadata track="${escapeFfmpegMetadata(meta.track)}"`);
+    if (meta.track && !meta.isPlaylistTrack) ffmpegArgs.push(`-metadata track="${escapeFfmpegMetadata(meta.track)}"`);
     if (meta.disc) ffmpegArgs.push(`-metadata disc="${escapeFfmpegMetadata(meta.disc)}"`);
     if (meta.genre) ffmpegArgs.push(`-metadata genre="${escapeFfmpegMetadata(meta.genre)}"`);
     if (meta.albumArtist || meta.album_artist) {

@@ -296,15 +296,21 @@ async function interactiveMenu(userConfig = {}) {
   }
 }
 
-async function resolveAlbumJobs(meta, concurrency, onProgress = null) {
+async function resolveCollectionJobs(meta, concurrency, onProgress = null) {
   let done = 0;
   return mapConcurrent(meta.tracks, concurrency, async (trackMeta) => {
-    const metadata = {
-      ...trackMeta,
-      isAlbumTrack: true,
-      album: meta.title || trackMeta.album,
-      albumArtist: meta.artist || trackMeta.albumArtist || trackMeta.artist,
-    };
+    const metadata = meta.isPlaylist
+      ? {
+          ...trackMeta,
+          isPlaylistTrack: true,
+          playlistName: meta.title || trackMeta.playlistName,
+        }
+      : {
+          ...trackMeta,
+          isAlbumTrack: true,
+          album: meta.title || trackMeta.album,
+          albumArtist: meta.artist || trackMeta.albumArtist || trackMeta.artist,
+        };
     let job;
     try {
       const song = await findBestAudioSong(trackMeta.query, trackMeta.durationSeconds || 0, trackMeta.artist);
@@ -349,27 +355,35 @@ async function executeDownload(tokens, userConfig = {}) {
         throw new Error(`Could not read metadata from ${url}. Make sure it is a public link.`);
       }
 
-      if (meta.isAlbum && meta.tracks?.length) {
-        card(`✦ ${meta.service} album detected (${meta.tracks.length} tracks)`, [
-          `  ${color.dim('Album   ')} ${color.bold(meta.title)}`,
-          `  ${color.dim('Artist  ')} ${meta.artist || color.dim('(unknown)')}`,
-          `  ${color.dim('Year    ')} ${meta.year || color.dim('(unknown)')}`,
-          `  ${color.dim('Tracks  ')} ${meta.tracks.length} songs`,
-        ]);
+      if ((meta.isAlbum || meta.isPlaylist) && meta.tracks?.length) {
+        if (meta.isPlaylist) {
+          card(`✦ ${meta.service} playlist detected (${meta.tracks.length} tracks)`, [
+            `  ${color.dim('Playlist')} ${color.bold(meta.title)}`,
+            `  ${color.dim('Curator ')} ${meta.artist || color.dim('(unknown)')}`,
+            `  ${color.dim('Tracks  ')} ${meta.tracks.length} songs`,
+          ]);
+        } else {
+          card(`✦ ${meta.service} album detected (${meta.tracks.length} tracks)`, [
+            `  ${color.dim('Album   ')} ${color.bold(meta.title)}`,
+            `  ${color.dim('Artist  ')} ${meta.artist || color.dim('(unknown)')}`,
+            `  ${color.dim('Year    ')} ${meta.year || color.dim('(unknown)')}`,
+            `  ${color.dim('Tracks  ')} ${meta.tracks.length} songs`,
+          ]);
+        }
         console.log('');
 
-        const albumSpinner = createSpinner(`Locating audio for ${meta.tracks.length} songs in parallel…`);
-        let albumJobs;
+        const collectionSpinner = createSpinner(`Locating audio for ${meta.tracks.length} songs in parallel…`);
+        let collectionJobs;
         try {
-          albumJobs = await resolveAlbumJobs(meta, Math.min(concurrency, 3), (done, total, job) => {
+          collectionJobs = await resolveCollectionJobs(meta, Math.min(concurrency, 3), (done, total, job) => {
             if (job?.display) {
-              albumSpinner.update(`Analyzing (${done}/${total}): ${job.display}`);
+              collectionSpinner.update(`Analyzing (${done}/${total}): ${job.display}`);
             }
           });
         } finally {
-          albumSpinner.stop();
+          collectionSpinner.stop();
         }
-        jobs.push(...albumJobs);
+        jobs.push(...collectionJobs);
       } else {
         if (!meta.query) {
           throw new Error(`Could not read metadata from ${url}. Make sure it is a public track link.`);
@@ -399,8 +413,8 @@ async function executeDownload(tokens, userConfig = {}) {
       if (isStreamingUrl(url)) {
         const meta = await resolveStreamingMetadata(url);
         if (!meta) return [{ url }];
-        if (meta.isAlbum && meta.tracks?.length) {
-          return resolveAlbumJobs(meta, Math.min(concurrency, 3));
+        if ((meta.isAlbum || meta.isPlaylist) && meta.tracks?.length) {
+          return resolveCollectionJobs(meta, Math.min(concurrency, 3));
         }
         if (meta.query) {
           try {
