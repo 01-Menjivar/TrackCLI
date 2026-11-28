@@ -5,6 +5,16 @@ All notable changes to TrackCLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-11-28
+
+### Fixed
+- **YouTube format availability**: Remove hardcoded `--extractor-args youtube:player_client=web,mweb` so `yt-dlp` uses its up-to-date default clients instead of failing with `Requested format is not available`.
+- **Spotify album & track duration extraction**: Fallback to Spotify's public `/embed/` `__NEXT_DATA__` payload when standard pages omit JSON-LD tracklists or durations, restoring full album downloads and exact duration cross-checking.
+
+### Documentation
+- **CLI help completeness**: Document `--playlist`, `--no-playlist`, `--cover`, `--no-overwrite`, and `trackcli config path` in `trackcli help`.
+- **README accuracy**: Align terminal output examples, HTTP 429 rate-limit description, and cover art container notes across `README.md` and `README.es.md`.
+
 ## [0.2.4] - 2026-11-28
 
 ### Fixed

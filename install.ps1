@@ -55,7 +55,7 @@ if (Test-Path ".\package.json") {
 if ($isTrackCliRepo) {
     npm link
 } else {
-    npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.4.tar.gz
+    npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.2.5.tar.gz
 }
 
 Write-Host ""
