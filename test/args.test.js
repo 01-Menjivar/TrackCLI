@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
 import path from 'node:path';
-import { buildYtDlpArgs, escapeFfmpegMetadata, parseOptions, sanitizeMediaUrl, sanitizePathSegment, sanitizeSearchQuery } from '../src/args.js';
+import { buildYtDlpArgs, escapeFfmpegMetadata, expandHomePath, parseOptions, sanitizeMediaUrl, sanitizePathSegment, sanitizeSearchQuery } from '../src/args.js';
 
 test('usa una carpeta de descargas predecible por defecto', () => {
   const { options, positional } = parseOptions(['https://example.com/audio']);
@@ -253,4 +254,18 @@ test('buildYtDlpArgs escapa "%" literal en el nombre de salida para yt-dlp', () 
   });
   const output = args[args.indexOf('--output') + 1];
   assert.equal(output, path.join('/music/100%%', 'Artist - 100%% Love.%(ext)s'));
+});
+
+test('expandHomePath expande "~" y "~/" al directorio home del usuario', () => {
+  assert.equal(expandHomePath('~'), homedir());
+  assert.equal(expandHomePath('~/Music'), path.join(homedir(), 'Music'));
+  assert.equal(expandHomePath('/abs/path'), '/abs/path');
+  assert.equal(expandHomePath('./relative'), './relative');
+
+  const { options } = parseOptions(['https://example.com/audio', '-o', '~/Music']);
+  assert.equal(options.output, path.join(homedir(), 'Music'));
+
+  const args = buildYtDlpArgs('https://example.com/audio', { output: '~/Music' });
+  const output = args[args.indexOf('--output') + 1];
+  assert.equal(output, path.join(homedir(), 'Music', '%(title)s.%(ext)s'));
 });

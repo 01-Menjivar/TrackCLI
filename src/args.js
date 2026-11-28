@@ -1,6 +1,16 @@
+import { homedir } from 'node:os';
 import path from 'node:path';
 
 const formats = new Set(['mp3', 'm4a', 'opus']);
+
+export function expandHomePath(filePath) {
+  if (typeof filePath !== 'string') return filePath;
+  if (filePath === '~') return homedir();
+  if (filePath.startsWith('~/') || filePath.startsWith('~\\')) {
+    return path.join(homedir(), filePath.slice(2));
+  }
+  return filePath;
+}
 
 export function sanitizePathSegment(name) {
   if (!name || typeof name !== 'string') return '';
@@ -124,7 +134,7 @@ export function parseOptions(tokens, userConfig = {}) {
   const coverDefault = userConfig.cover !== false && userConfig.thumbnail !== false && userConfig.noCover !== true && userConfig.minimal !== true;
   const options = {
     format: userConfig.format ?? 'mp3',
-    output: userConfig.output ?? path.join(process.cwd(), 'trackcli-downloads'),
+    output: expandHomePath(userConfig.output ?? path.join(process.cwd(), 'trackcli-downloads')),
     cover: coverDefault,
     concurrency: userConfig.concurrency ?? 3,
     overwrite: userConfig.overwrite === true || userConfig.force === true,
@@ -160,7 +170,7 @@ export function parseOptions(tokens, userConfig = {}) {
     if (token === '-o' || token.startsWith('-o=')) {
       const value = token.startsWith('-o=') ? token.slice(3) : tokens[++index];
       if (!value || value.startsWith('-')) throw new Error('Missing value for -o / --output.');
-      options.output = value;
+      options.output = expandHomePath(value);
       continue;
     }
     if (!token.startsWith('--')) {
@@ -202,7 +212,7 @@ export function parseOptions(tokens, userConfig = {}) {
     if (flag === 'format' || flag === 'output') {
       const value = attached ?? tokens[++index];
       if (!value || value.startsWith('--')) throw new Error(`Missing value for --${flag}.`);
-      options[flag] = value;
+      options[flag] = flag === 'output' ? expandHomePath(value) : value;
       continue;
     }
     throw new Error(`Unknown option --${flag}. Run trackcli help.`);
@@ -231,7 +241,7 @@ export function escapeFfmpegMetadata(value) {
 
 export function buildYtDlpArgs(url, options = {}) {
   const targetUrl = sanitizeMediaUrl(url, options);
-  const baseOutput = escapeOutputTemplate(options.output || 'trackcli-downloads');
+  const baseOutput = escapeOutputTemplate(expandHomePath(options.output || 'trackcli-downloads'));
   let output;
 
   if (options.metadata) {

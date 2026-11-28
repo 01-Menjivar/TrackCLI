@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { expandHomePath } from './args.js';
 
 export const DEFAULT_CONFIG = {
   format: 'mp3',
@@ -45,7 +46,7 @@ export async function loadConfig() {
   return {
     ...DEFAULT_CONFIG,
     ...stored,
-    output: stored.output || DEFAULT_CONFIG.output,
+    output: expandHomePath(stored.output || DEFAULT_CONFIG.output),
   };
 }
 
@@ -103,7 +104,11 @@ export async function setConfigValue(key, value) {
   }
 
   await saveConfig(config);
-  return { ...DEFAULT_CONFIG, ...config };
+  return {
+    ...DEFAULT_CONFIG,
+    ...config,
+    output: expandHomePath(config.output || DEFAULT_CONFIG.output),
+  };
 }
 
 export async function resetConfig() {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_CONFIG, getConfigPath, loadConfig, resetConfig, saveConfig, setConfigValue } from '../src/config.js';
 import { parseOptions } from '../src/args.js';
@@ -144,5 +144,14 @@ test('setConfigValue acepta variantes booleanas y rechaza valores ambiguos', asy
     await assert.rejects(() => setConfigValue('playlist', 'maybe'), /Invalid value for playlist/);
     await assert.rejects(() => setConfigValue('cover', ''), /Invalid value for cover/);
     assert.equal((await loadConfig()).playlist, false);
+  });
+});
+
+test('loadConfig y setConfigValue expanden "~/" en la ruta de salida', async () => {
+  await withTempConfigDir(async () => {
+    const updated = await setConfigValue('output', '~/Music');
+    assert.equal(updated.output, join(homedir(), 'Music'));
+    const loaded = await loadConfig();
+    assert.equal(loaded.output, join(homedir(), 'Music'));
   });
 });
