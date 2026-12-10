@@ -1,7 +1,7 @@
 # TrackCLI
 
 <p align="center">
-  <strong>Herramienta de terminal para extraer audio con metadatos oficiales y selección automática de pistas de estudio.</strong>
+  <strong>Wrapper en Node.js sin dependencias npm sobre <code>yt-dlp</code> y <code>ffmpeg</code>, con selección heurística en YouTube y etiquetado de metadatos.</strong>
 </p>
 
 <p align="center">
@@ -20,33 +20,33 @@
 
 ## ¿Por qué TrackCLI?
 
-La mayoría de descargadores de música desde YouTube presentan un gran problema: **descargan el videoclip oficial con 30 segundos de diálogo antes de la canción, efectos de sonido de ambiente o audio alterado**. Además, los archivos descargados suelen carecer de portadas en alta definición, etiquetas de artista o número de pista, dejando desorganizada tu biblioteca musical.
+Descargar música de YouTube con `yt-dlp` directamente suele devolverte **videoclips con diálogos, efectos de sonido o audio alterado**, y te deja renombrando archivos y rellenando etiquetas a mano.
 
-**TrackCLI resuelve esto de forma automática y transparente:**
-1. Indicas una canción o pegas un enlace de **Spotify, Apple Music o YouTube**.
-2. Lee los metadatos públicos oficiales (título, artista, álbum, número de pista, año y duración exacta de estudio).
-3. Un **motor de selección heurística** contrasta YouTube para localizar la versión pura de estudio (*Art Track* distribuida directamente por el sello discográfico en *YouTube Music Topic*), penalizando fuertemente los videoclips y cortometrajes.
-4. Extrae el audio con concurrencia controlada e incrusta la **carátula en alta definición y etiquetas ID3 completas**.
+**Lo que TrackCLI hace realmente:**
+1. Le pasas un nombre de canción, un enlace de YouTube (u otro sitio soportado por `yt-dlp`), o un enlace público de **Spotify / Apple Music**.
+2. En enlaces de Spotify y Apple Music, **solo lee metadatos públicos** (título, artista, álbum, número de pista, año y duración) — **no** descarga audio de los servidores de Spotify ni de Apple Music.
+3. Un **motor heurístico** puntúa los 5 primeros resultados de YouTube (`ytsearch5:`), priorizando pistas de *YouTube Music `- Topic`* y duración coincidente mientras penaliza videoclips, grabaciones en vivo, remixes y versiones *slowed/reverb*.
+4. Delega la extracción a `yt-dlp` + `ffmpeg`, escribe etiquetas de metadatos (ID3 / MP4 / Vorbis) e incrusta la miniatura de YouTube como portada (MP3/M4A).
 
 ```text
 ◆ TrackCLI v0.3.0 · audio extractor
 
 ╭──────────────────────────────────────────────────────────╮
-│ ✦ Spotify album detected (12 tracks)                     │
+│ ✦ Spotify album detected (13 tracks)                     │
 │   Album    Random Access Memories                        │
 │   Artist   Daft Punk                                     │
 │   Year     2013                                          │
-│   Tracks   12 songs                                      │
+│   Tracks   13 songs                                      │
 ╰──────────────────────────────────────────────────────────╯
 
 › Destination: /Music
 
-✔ [1/12] 01 - Give Life Back to Music.mp3
-✔ [2/12] 02 - The Game of Love.mp3
+✔ [1/13] 01 - Give Life Back to Music.mp3
+✔ [2/13] 02 - The Game of Love.mp3
 
 ╭──────────────────────────────────────────────────────────╮
 │ ✔ Download completed                                     │
-│   Tracks   12 downloaded (18.4s)                         │
+│   Tracks   13 downloaded (18.4s)                         │
 │   Output   /Music                                        │
 ╰──────────────────────────────────────────────────────────╯
 ```
@@ -55,13 +55,13 @@ La mayoría de descargadores de música desde YouTube presentan un gran problema
 
 ## Características destacadas
 
-- **Garantía de audio de estudio:** Penaliza videoclips con diálogos o efectos; prioriza lanzamientos oficiales de discográfica (*Topic*) con verificación de duración oficial (±2s).
-- **Etiquetado ID3 impecable:** Título, artista, álbum, número de pista, año y carátula incrustados directamente en contenedores MP3 y M4A.
+- **Selección heurística en YouTube (best-effort):** Evalúa los 5 primeros resultados para priorizar pistas *YouTube Music `- Topic`* y coincidencias de duración, penalizando videoclips, remixes, covers y versiones en vivo.
+- **Metadatos y miniatura:** Escribe título, artista, álbum, número de pista, año y género (ID3 en MP3, átomos MP4 en M4A y Vorbis Comments en Opus), e incrusta la miniatura de YouTube en MP3 y M4A.
 - **Doble modo de interacción:** Ejecuta `trackcli` sin argumentos para abrir un menú interactivo navegable con flechas (`↑` / `↓` / `Enter`), o utiliza flags y subcomandos para automatización.
-- **Despacho inteligente (Smart Routing):** Pega cualquier URL, archivo `.txt` o nombre de canción sin tener que recordar subcomandos obligatorios (`search`, `download`, `batch`).
-- **Pipeline concurrente:** Cola de procesamiento con concurrencia controlada, arranque escalonado de workers y diagnóstico claro ante límites temporales de YouTube (HTTP 429 / 403).
-- **Formatos honestos sin falsas promesas:** Opus puro (stream nativo sin recodificar), AAC/M4A de alta calidad (ecosistema Apple) o MP3 universal (autos y equipos DJ). Sin reescalados inflados.
-- **Cero dependencias de producción en npm:** Desarrollado con APIs nativas de Node.js ESM. Rápido, ligero y auditable.
+- **Despacho inteligente (Smart Routing):** Pega cualquier URL, archivo `.txt` o nombre de canción sin tener que recordar subcomandos (`search`, `download`, `batch`).
+- **Pipeline concurrente:** Cola productor-consumidor con concurrencia controlada (`1–6`), arranque escalonado de workers y diagnóstico claro ante límites temporales de YouTube (HTTP 429 / 403).
+- **Formatos transparentes:** Elige entre remux nativo a Opus (sin miniatura de portada), M4A/AAC nativo (~128 kbps en YouTube) o MP3 VBR 0 recodificado para máxima compatibilidad.
+- **Cero dependencias npm:** Escrito en Node.js ESM nativo (requiere `yt-dlp` y `ffmpeg` instalados en el sistema).
 
 ---
 
@@ -106,46 +106,46 @@ TrackCLI opera tanto de forma interactiva como desatendida mediante dos componen
 
 ### 2. Motor de selección heurística (bajo el capó)
 
-Para garantizar que se obtenga la versión pura de estudio y no un video alterado:
+Para priorizar subidas limpias de estudio frente a videoclips al buscar en YouTube:
 
-1. **Lectura de metadatos:** A partir de un enlace de Spotify o Apple Music, extrae las etiquetas públicas de la pista o álbum (artista, título, año, número de pista y duración oficial de estudio).
-2. **Algoritmo de puntuación (Scoring):**
-   - **Prioridad a fuentes oficiales:** Otorga la mayor puntuación a los lanzamientos provistos directamente por los sellos discográficos (*YouTube Music - Topic*).
-   - **Verificación de duración:** Contrasta la duración del candidato frente a la duración oficial de estudio (tolerancia de ±2 segundos).
-   - **Filtrado de contenido audiovisual:** Penaliza fuertemente videoclips (*Official Video*, *MV*, cortometrajes) para evitar ruidos de ambiente, efectos de sonido o diálogos iniciales ajenos a la música.
-3. **Descarga y etiquetado:** Obtiene el flujo de audio mediante `yt-dlp` y utiliza `ffmpeg` para incrustar la portada en alta resolución y los metadatos completos en el archivo final.
+1. **Lectura de metadatos públicos:** Lee metadatos públicos desde páginas/embeds de Spotify o la API pública de iTunes Lookup para Apple Music (artista, título, año, número de pista y duración).
+2. **Algoritmo de puntuación (top 5 resultados de YouTube):**
+   - **Prioridad a canales oficiales:** Bonifica canales *YouTube Music `- Topic`* y canales oficiales del artista / VEVO.
+   - **Verificación de duración:** Bonifica candidatos cercanos a la duración de referencia (±2s bonificación máxima, ±5s menor) y penaliza diferencias grandes (≥15s / ≥30s).
+   - **Penalizaciones de contenido:** Penaliza videoclips (*Official Video*, *MV*), grabaciones en vivo, covers, remixes, ediciones *slowed/reverb* y versiones *clean/radio edit* salvo que se pidan en la búsqueda.
+3. **Descarga y etiquetado:** Pasa la URL elegida a `yt-dlp` y `ffmpeg` para extraer el audio, escribir metadatos del contenedor y opcionalmente incrustar la miniatura de YouTube (MP3/M4A).
+
+> **Limitaciones conocidas:**
+> - **Coincidencia best-effort:** Como el audio proviene de búsquedas en YouTube, temas poco conocidos o ausentes en canales `- Topic` pueden emparejarse con otra subida. Usa la búsqueda interactiva (`trackcli "Artista - Canción"`) para revisar y elegir entre los 5 candidatos.
+> - **Playlists de Spotify:** Las playlists públicas se leen desde el embed público de Spotify, que expone **hasta 100 canciones**. Playlists privadas o personalizadas no son accesibles.
+> - **Apple Music:** Soporta pistas y álbumes públicos (no playlists).
+> - **Portada:** Usa la miniatura del video de YouTube (`--embed-thumbnail`), no la carátula de Spotify/Apple Music. Algunas miniaturas fuera de `- Topic` son 16:9 en lugar de cuadradas.
 
 ---
 
 ## Formatos de audio
 
-El audio se obtiene a partir de los flujos de mayor fidelidad disponibles en la fuente y se procesa según el formato de salida seleccionado:
+TrackCLI no mejora ni inventa calidad de audio: la calidad máxima depende siempre del stream que entregue YouTube (o el sitio de origen). Los tres formatos tienen un comportamiento técnico distinto:
 
-| Formato | Parámetro | Procesamiento técnico | Compatibilidad / Uso |
-| :--- | :--- | :--- | :--- |
-| **Opus** | `--format opus` | **Extracción directa** sin recodificación (stream nativo Opus a ~160 kbps). | Recomendado. Preserva la calidad exacta de la fuente con el menor tamaño de archivo. |
-| **M4A / AAC** | `--format m4a` | Empaquetado o recodificación en contenedor MP4/AAC. | Compatibilidad nativa con dispositivos Apple (iPhone, Mac) e iTunes. |
-| **MP3** | `--format mp3` | Recodificación mediante FFmpeg con bitrate variable (VBR 0). | Compatibilidad universal con autorradios, equipos antiguos y software de audio. |
+| Formato | Parámetro | Procesamiento real | Miniatura de portada | Uso recomendado |
+| :--- | :--- | :--- | :--- | :--- |
+| **Opus** | `--format opus` | Remuxea el stream nativo Opus sin recodificar cuando existe (en YouTube suele ser ~128–160 kbps VBR); transcodifica si la fuente no ofrece Opus. | **No** (solo metadatos) | Mejor relación fidelidad/peso en Android, Linux, Windows, VLC, foobar2000, Plexamp. |
+| **M4A / AAC** | `--format m4a` | Prefiere el stream nativo `m4a`/`mp4a` (en YouTube, ~128 kbps AAC) para evitar recodificar; recurre a transcodificación si no existe. | **Sí** (miniatura de YouTube) | Reproducción nativa en dispositivos Apple (iPhone, iPad, Mac, CarPlay) sin recodificar. |
+| **MP3** *(por defecto)* | `--format mp3` | Recodifica desde `bestaudio` usando FFmpeg LAME VBR 0 (`-q:a 0`, ~245 kbps). Es una transcodificación lossy-a-lossy; archivos más pesados que el origen, elegida para minimizar pérdida adicional. | **Sí** (miniatura de YouTube) | Autorradios USB, reproductores antiguos y equipos/software de DJ que exigen MP3. |
 
 ### Guía de selección según tu dispositivo
 
 - **Elige MP3 si:**
-  - Vas a reproducir música en el **automóvil** mediante memorias USB o estéreos tradicionales.
-  - Usas reproductores MP3 dedicados, altavoces con lector USB o equipos de sonido antiguos.
-  - Utilizas software o controladores de **DJ** (Rekordbox, Serato, Traktor, VirtualDJ) o consolas Pioneer CDJ clásicas.
-  - *Ventaja:* Es el estándar histórico más universal; funciona en cualquier dispositivo que admita audio digital sin excepciones.
+  - Necesitas compatibilidad universal en **autorradios** por USB, reproductores antiguos o **equipos/software de DJ** (Rekordbox, Serato, Traktor, CDJs).
+  - *Compromiso:* Se recodifica desde una fuente ya comprimida, por lo que pesa más que Opus/M4A sin ganar calidad respecto al origen.
 
 - **Elige M4A (AAC) si:**
-  - Tu ecosistema principal es **Apple** (iPhone, iPad, Mac, Apple Watch, CarPlay o iPod).
-  - Sincronizas tu biblioteca local con la app **Apple Music** o **iTunes**.
-  - Buscas un formato moderno respaldado de forma nativa por la mayoría de teléfonos y computadoras actuales.
-  - *Ventaja:* Mayor eficiencia que MP3 y compatibilidad perfecta en dispositivos Apple.
+  - Tu ecosistema principal es **Apple** (iPhone, iPad, Mac, Apple Watch, CarPlay) y quieres miniatura incrustada sin recodificar en YouTube.
+  - *Compromiso:* El stream AAC nativo de YouTube es de ~128 kbps.
 
 - **Elige Opus si:**
-  - Escuchas tu música en **Android**, computadoras con **Linux/Windows** o reproductores modernos (VLC, foobar2000, Poweramp, Musicolet, Plexamp).
-  - Buscas la **máxima fidelidad acústica posible**: es el único formato que se almacena directamente del stream de origen sin pasar por una segunda compresión.
-  - Deseas ahorrar espacio de almacenamiento manteniendo la máxima claridad de sonido.
-  - *Nota:* La app nativa de Música en iOS y la mayoría de autorradios antiguos no reproducen Opus directamente (requiere reproductores de terceros como VLC).
+  - Escuchas en **Android**, **Linux / Windows** o reproductores modernos (VLC, foobar2000, Poweramp, Musicolet, Plexamp) y quieres el stream original de YouTube sin recodificar con el menor tamaño.
+  - *Compromiso:* No incrusta miniatura de portada, y la app nativa de Música en iOS / autorradios antiguos no reproducen `.opus`.
 
 ---
 
@@ -241,7 +241,7 @@ trackcli download "https://www.youtube.com/watch?v=<ID_VIDEO>"
 trackcli download "https://open.spotify.com/album/<ID_ALBUM>"
 trackcli download "https://music.apple.com/us/album/<NOMBRE_ALBUM>/<ID_ALBUM>"
 
-# Playlists públicas (las de Spotify se guardan en "Playlist/" con "01 - Artista - Canción.ext")
+# Playlists públicas (en Spotify públicas: hasta 100 pistas, guardadas en "Playlist/" con "01 - Artista - Canción.ext")
 trackcli download "https://open.spotify.com/playlist/<ID_PLAYLIST>"
 trackcli download "https://www.youtube.com/playlist?list=<ID_PLAYLIST>"
 
@@ -282,7 +282,7 @@ trackcli config set output ~/Music
 # Concurrencia de descargas en lotes o listas (1 a 6, recomendado: 3)
 trackcli config set concurrency 4
 
-# Habilitar o deshabilitar carátula e imágenes ID3 por defecto (true | false)
+# Habilitar o deshabilitar la miniatura de portada en MP3/M4A por defecto (true | false)
 trackcli config set cover false
 
 # Sobrescribir archivos existentes por defecto (true | false)
@@ -307,7 +307,7 @@ trackcli config reset
 | `--format` | | Formato de salida del audio. | `opus`, `m4a`, `mp3` | `mp3` |
 | `--output` | `-o` | Carpeta de destino donde se guardarán los archivos. | `<directorio>` | `./trackcli-downloads` |
 | `--concurrency` | `-c` | Número de descargas simultáneas en colas y álbumes. | `1` a `6` (recomendado: `3`) | `3` |
-| `--no-cover` / `--cover` | `-m` | Desactiva o fuerza la incrustación de portada (MP3/M4A). | Booleano | Portada activa |
+| `--no-cover` / `--cover` | `-m` | Omite o incrusta la miniatura de YouTube como portada (solo MP3/M4A; los metadatos siempre se escriben). | Booleano | Portada activa |
 | `--overwrite` / `--no-overwrite` | `-f` | Sobrescribe u omite archivos si ya existen en el destino. | Booleano | `false` |
 | `--playlist` / `--no-playlist` | | Fuerza o desactiva la descarga de playlist completa en URLs con `&list=`. | Booleano | `false` |
 

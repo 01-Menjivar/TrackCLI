@@ -12,7 +12,7 @@ const HELP = `
 ${color.bold('Usage')}
   trackcli                                interactive menu (search, downloads, config)
   trackcli <song>                         search and download a track
-  trackcli <URL...>                       download from links (Spotify, Apple Music, YouTube)
+  trackcli <URL...>                       download from YouTube/yt-dlp URLs, or match Spotify/Apple Music links
   trackcli <file.txt>                     batch download from a list file
   trackcli search <song>                  explicit search
   trackcli download <URL...>              explicit download from links
@@ -25,7 +25,7 @@ ${color.bold('Options')}
   --format <mp3|m4a|opus>                 Audio format (default: mp3)
   -o, --output <directory>                Destination folder (default: ./trackcli-downloads)
   -c, --concurrency <1-6>                 Simultaneous downloads in queues/batches (default: 3)
-  -m, --no-cover / --cover                Disable or force cover art embedding (MP3/M4A)
+  -m, --no-cover / --cover                Skip or embed YouTube thumbnail as cover art (MP3/M4A only)
   -f, --overwrite / --no-overwrite        Overwrite or skip existing files in destination
   --playlist / --no-playlist              Download entire playlist or single track on URLs with &list=
 
@@ -110,7 +110,7 @@ async function interactiveConfig(activeConfig) {
       { id: 'format', label: `Audio format (current: ${cfg.format})` },
       { id: 'output', label: `Output directory (current: ${cfg.output})` },
       { id: 'concurrency', label: `Download concurrency (current: ${cfg.concurrency})` },
-      { id: 'cover', label: `Cover art & ID3 tags (current: ${cfg.cover !== false ? 'enabled' : 'disabled'})` },
+      { id: 'cover', label: `Cover thumbnail (MP3/M4A) (current: ${cfg.cover !== false ? 'enabled' : 'disabled'})` },
       { id: 'overwrite', label: `File overwrite (current: ${cfg.overwrite ? 'enabled' : 'disabled'})` },
       { id: 'playlist', label: `Playlist behavior (current: ${cfg.playlist ? 'full playlist' : 'single track only'})` },
       { id: 'reset', label: 'Reset to default values' },
@@ -130,9 +130,9 @@ async function interactiveConfig(activeConfig) {
 
     if (action.id === 'format') {
       const FORMAT_OPTIONS = [
-        { id: 'mp3', label: 'mp3  · Maximum compatibility with any player' },
-        { id: 'm4a', label: 'm4a  · High quality AAC (ideal for iPhone / Apple devices)' },
-        { id: 'opus', label: 'opus · Original YouTube stream without re-encoding (highest fidelity)' },
+        { id: 'mp3', label: 'mp3  · Re-encoded (VBR 0) · Universal compatibility' },
+        { id: 'm4a', label: 'm4a  · Native AAC (~128 kbps on YouTube) · Apple / iOS devices' },
+        { id: 'opus', label: 'opus · Native Opus stream when available · No cover thumbnail' },
       ];
       const selectedFormat = await selectItemInteractive(
         FORMAT_OPTIONS,
@@ -164,8 +164,8 @@ async function interactiveConfig(activeConfig) {
       }
     } else if (action.id === 'cover') {
       const COVER_OPTIONS = [
-        { id: 'true', label: 'Enabled · Embed cover art and full ID3 metadata (default)' },
-        { id: 'false', label: 'Disabled · Faster and lightweight download without cover (-m / --no-cover)' },
+        { id: 'true', label: 'Enabled  · Embed YouTube thumbnail in MP3/M4A (default)' },
+        { id: 'false', label: 'Disabled · Skip thumbnail; metadata tags are still written (-m / --no-cover)' },
       ];
       const choice = await selectItemInteractive(
         COVER_OPTIONS,
@@ -357,11 +357,15 @@ async function executeDownload(tokens, userConfig = {}) {
 
       if ((meta.isAlbum || meta.isPlaylist) && meta.tracks?.length) {
         if (meta.isPlaylist) {
-          card(`✦ ${meta.service} playlist detected (${meta.tracks.length} tracks)`, [
+          const playlistLines = [
             `  ${color.dim('Playlist')} ${color.bold(meta.title)}`,
             `  ${color.dim('Curator ')} ${meta.artist || color.dim('(unknown)')}`,
             `  ${color.dim('Tracks  ')} ${meta.tracks.length} songs`,
-          ]);
+          ];
+          if (meta.service === 'Spotify' && meta.tracks.length >= 100) {
+            playlistLines.push(`  ${color.dim('Note    ')} ${color.dim('Spotify embeds expose up to 100 tracks')}`);
+          }
+          card(`✦ ${meta.service} playlist detected (${meta.tracks.length} tracks)`, playlistLines);
         } else {
           card(`✦ ${meta.service} album detected (${meta.tracks.length} tracks)`, [
             `  ${color.dim('Album   ')} ${color.bold(meta.title)}`,
@@ -389,7 +393,7 @@ async function executeDownload(tokens, userConfig = {}) {
           throw new Error(`Could not read metadata from ${url}. Make sure it is a public track link.`);
         }
         console.log(mark('info', `${meta.service}: ${color.bold(meta.title)} · ${meta.artist || color.dim('(unknown)')}${meta.album ? color.dim(` [${meta.album}]`) : ''}\n`));
-        const songSpinner = createSpinner(`Locating official audio for ${color.bold(meta.title)}…`);
+        const songSpinner = createSpinner(`Matching audio on YouTube for ${color.bold(meta.title)}…`);
         try {
           const song = await findBestAudioSong(meta.query, meta.durationSeconds || 0, meta.artist);
           jobs.push({ url: song.url, metadata: meta });
@@ -497,7 +501,7 @@ async function executeSearchInteractive(initialQuery, tokens, userConfig = {}) {
     }
 
     if (!candidates.length) {
-      console.log(mark('warning', 'No audio results found.'));
+      console.log(mark('warn', 'No audio results found.'));
       const retryQuery = await ask('Enter another search query (or Enter to cancel)');
       if (!retryQuery) return;
       query = sanitizeSearchQuery(retryQuery);

@@ -1,7 +1,7 @@
 {
   "name": "trackcli",
   "version": "0.3.0",
-  "description": "Terminal audio extractor with heuristic studio track selection and ID3 metadata.",
+  "description": "CLI wrapper around yt-dlp and ffmpeg with heuristic YouTube audio matching and metadata tagging.",
   "type": "module",
   "author": "01-Menjivar",
   "license": "MIT",
@@ -15,8 +15,7 @@
   "homepage": "https://github.com/01-Menjivar/TrackCLI#readme",
   "bin": {
     "trackcli": "bin/trackcli.js",
-    "track": "bin/trackcli.js",
-    "songbird": "bin/songbird.js"
+    "track": "bin/trackcli.js"
   },
   "files": [
     "bin",

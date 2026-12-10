@@ -718,9 +718,6 @@ export function scoreAudioCandidate(song, query = '', targetDurationSeconds = 0,
   if (/\b(remaster(ed)?|original\s+mix|studio\s+version|album\s+version)\b/i.test(title)) {
     score += 30;
   }
-  if (/\b(hq|hd\s+audio|flac|lossless)\b/i.test(title)) {
-    score += 15;
-  }
 
   // 5. Relevancia léxica con términos de búsqueda
   const qTokens = q.split(/\s+/).filter((t) => t.length > 2 && !['audio', 'official', 'video', 'lyrics'].includes(t));
