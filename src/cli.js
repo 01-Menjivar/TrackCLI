@@ -6,7 +6,7 @@ import { getConfigPath, loadConfig, resetConfig, setConfigValue } from './config
 import { findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, readQueue, resolveStreamingMetadata, runBatchPipeline, runQueue, searchSongs } from './download.js';
 import { setupSignalHandlers, spawnTracked } from './process.js';
 import { ensureRequirements, inspectRequirements } from './requirements.js';
-import { card, color, createSpinner, header, mark, selectItemInteractive, VERSION } from './ui.js';
+import { card, color, createSpinner, header, kvLines, mark, selectItemInteractive, VERSION } from './ui.js';
 
 const HELP = `
 ${color.bold('Usage')}
@@ -91,28 +91,128 @@ export async function ask(question, defaultValue = '') {
   }
 }
 
+export function formatConfigSummary(cfg = {}) {
+  const parts = [
+    color.bold(cfg.format || 'mp3'),
+    color.dim(cfg.output || './trackcli-downloads'),
+    color.dim(`concurrency ${cfg.concurrency ?? 3}`),
+    color.dim(cfg.cover !== false ? 'cover on' : 'cover off'),
+  ];
+  if (cfg.overwrite) parts.push(color.yellow('overwrite'));
+  if (cfg.playlist) parts.push(color.cyan('playlist'));
+  return `  ${parts.join(color.dim(' · '))}`;
+}
+
+export function resolveSummaryOutput(results, fallbackOutput) {
+  const dirs = new Set(
+    results
+      .filter((item) => item?.ok && item.outputDir)
+      .map((item) => item.outputDir)
+  );
+  return dirs.size === 1 ? [...dirs][0] : fallbackOutput;
+}
+
+export function summarizeResults(results) {
+  let downloaded = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const item of results) {
+    if (!item?.ok) failed++;
+    else if (item.skipped) skipped++;
+    else downloaded++;
+  }
+  return { downloaded, skipped, failed, successful: downloaded + skipped };
+}
+
+function renderDownloadSummary(results, elapsed, fallbackOutput, singleTrack = false) {
+  const { downloaded, skipped, failed } = summarizeResults(results);
+  const displayOutput = resolveSummaryOutput(results, fallbackOutput);
+
+  console.log('');
+  if (failed === 0) {
+    if (singleTrack) {
+      if (skipped === 1 && downloaded === 0) {
+        console.log(mark('success', `${color.cyan('Already exists')} ${color.dim(`(${elapsed}s) →`)} ${color.dim(displayOutput)} ${color.dim('(use -f to overwrite)')}\n`));
+      } else {
+        console.log(mark('success', `${color.green('Download completed')} ${color.dim(`(${elapsed}s) →`)} ${color.dim(displayOutput)}\n`));
+      }
+      return;
+    }
+
+    const countParts = [];
+    if (downloaded > 0) countParts.push(color.green(`${downloaded} downloaded`));
+    if (skipped > 0) countParts.push(color.dim(`${skipped} skipped (already existed)`));
+    const title = downloaded === 0 && skipped > 0
+      ? color.cyan('✔ All tracks already exist')
+      : color.green('✔ Download completed');
+
+    card(title, kvLines([
+      ['Tracks', `${countParts.join(color.dim(' · '))} ${color.dim(`(${elapsed}s)`)}`],
+      ['Output', displayOutput],
+    ]));
+    return;
+  }
+
+  const countParts = [];
+  if (downloaded > 0) countParts.push(color.green(`${downloaded} downloaded`));
+  if (skipped > 0) countParts.push(color.dim(`${skipped} skipped`));
+  countParts.push(color.red(`${failed} failed`));
+
+  const failedLines = results
+    .filter((item) => !item.ok)
+    .map((item) => `  ${color.red('✖')} ${color.bold(item.display || item.title || item.url || 'Track')}: ${color.dim(item.error || 'Download failed')}`);
+
+  card(color.yellow('▲ Download with warnings'), [
+    ...kvLines([
+      ['Tracks', `${countParts.join(color.dim(' · '))} ${color.dim(`(${elapsed}s)`)}`],
+      ['Output', displayOutput],
+    ]),
+    '',
+    color.bold('Failed tracks:'),
+    ...failedLines.slice(0, 10),
+    ...(failedLines.length > 10 ? [`  ${color.dim(`... and ${failedLines.length - 10} more`)}`] : []),
+  ]);
+}
+
 async function interactiveConfig(activeConfig) {
+  let renderedLines = 0;
+  let notice = '';
+
+  const clearPrevious = () => {
+    if (!process.stdout.isTTY || renderedLines <= 0) return;
+    for (let i = 0; i < renderedLines; i++) {
+      process.stdout.write('\x1b[1A\x1b[2K');
+    }
+    renderedLines = 0;
+  };
+
   while (true) {
+    clearPrevious();
     const cfg = await loadConfig();
     const configPath = getConfigPath();
-    const lines = [
-      `  ${color.dim('Format          ')} ${color.bold(cfg.format)}`,
-      `  ${color.dim('Output          ')} ${color.bold(cfg.output)}`,
-      `  ${color.dim('Concurrency     ')} ${color.bold(String(cfg.concurrency))}`,
-      `  ${color.dim('Cover art       ')} ${color.bold(cfg.cover !== false ? 'enabled' : 'disabled')}`,
-      `  ${color.dim('Overwrite       ')} ${color.bold(cfg.overwrite ? 'enabled' : 'disabled')}`,
-      `  ${color.dim('Playlist mode   ')} ${color.bold(cfg.playlist ? 'full playlist' : 'single track only')}`,
-    ];
-    lines.push(`  ${color.dim('Config file     ')} ${color.dim(configPath)}`);
-    card('⚙ Current Configuration', lines);
+    const lines = kvLines([
+      ['Format', color.bold(cfg.format)],
+      ['Output', color.bold(cfg.output)],
+      ['Concurrency', color.bold(String(cfg.concurrency))],
+      ['Cover art', color.bold(cfg.cover !== false ? 'enabled' : 'disabled')],
+      ['Overwrite', color.bold(cfg.overwrite ? 'enabled' : 'disabled')],
+      ['Playlist mode', color.bold(cfg.playlist ? 'full playlist' : 'single track only')],
+      ['Config file', color.dim(configPath)],
+    ]);
+    renderedLines = card('⚙ Current Configuration', lines);
+    if (notice) {
+      console.log(notice);
+      renderedLines += notice.split('\n').length;
+      notice = '';
+    }
 
     const CONFIG_ACTIONS = [
-      { id: 'format', label: `Audio format (current: ${cfg.format})` },
-      { id: 'output', label: `Output directory (current: ${cfg.output})` },
-      { id: 'concurrency', label: `Download concurrency (current: ${cfg.concurrency})` },
-      { id: 'cover', label: `Cover thumbnail (MP3/M4A) (current: ${cfg.cover !== false ? 'enabled' : 'disabled'})` },
-      { id: 'overwrite', label: `File overwrite (current: ${cfg.overwrite ? 'enabled' : 'disabled'})` },
-      { id: 'playlist', label: `Playlist behavior (current: ${cfg.playlist ? 'full playlist' : 'single track only'})` },
+      { id: 'format', label: `Audio format ${color.dim(`(${cfg.format})`)}` },
+      { id: 'output', label: `Output directory ${color.dim(`(${cfg.output})`)}` },
+      { id: 'concurrency', label: `Download concurrency ${color.dim(`(${cfg.concurrency})`)}` },
+      { id: 'cover', label: `Cover thumbnail (MP3/M4A) ${color.dim(`(${cfg.cover !== false ? 'enabled' : 'disabled'})`)}` },
+      { id: 'overwrite', label: `File overwrite ${color.dim(`(${cfg.overwrite ? 'enabled' : 'disabled'})`)}` },
+      { id: 'playlist', label: `Playlist behavior ${color.dim(`(${cfg.playlist ? 'full playlist' : 'single track only'})`)}` },
       { id: 'reset', label: 'Reset to default values' },
       { id: 'back', label: '← Back to main menu' },
     ];
@@ -125,6 +225,7 @@ async function interactiveConfig(activeConfig) {
     );
 
     if (!action || action.id === 'back') {
+      clearPrevious();
       return cfg;
     }
 
@@ -142,24 +243,26 @@ async function interactiveConfig(activeConfig) {
       );
       if (selectedFormat) {
         await setConfigValue('format', selectedFormat.id);
-        console.log(mark('success', `Format updated to: ${color.bold(selectedFormat.id)}\n`));
+        notice = mark('success', `Format updated to: ${color.bold(selectedFormat.id)}`);
       }
     } else if (action.id === 'output') {
       const newOutput = await ask('New destination directory', cfg.output);
       if (newOutput === null) continue;
+      renderedLines += 1;
       if (newOutput && newOutput !== cfg.output) {
         await setConfigValue('output', newOutput);
-        console.log(mark('success', `Output directory updated to: ${color.bold(newOutput)}\n`));
+        notice = mark('success', `Output directory updated to: ${color.bold(newOutput)}`);
       }
     } else if (action.id === 'concurrency') {
       const newConcurrency = await ask('Concurrency (1 to 6 simultaneous downloads)', String(cfg.concurrency));
       if (newConcurrency === null) continue;
+      renderedLines += 1;
       if (newConcurrency) {
         try {
           await setConfigValue('concurrency', newConcurrency);
-          console.log(mark('success', `Concurrency updated to: ${color.bold(newConcurrency)}\n`));
+          notice = mark('success', `Concurrency updated to: ${color.bold(newConcurrency)}`);
         } catch (err) {
-          console.log(mark('error', err.message + '\n'));
+          notice = mark('error', err.message);
         }
       }
     } else if (action.id === 'cover') {
@@ -175,7 +278,7 @@ async function interactiveConfig(activeConfig) {
       );
       if (choice) {
         await setConfigValue('cover', choice.id);
-        console.log(mark('success', `Cover art ${choice.id === 'true' ? 'enabled' : 'disabled'}\n`));
+        notice = mark('success', `Cover art ${choice.id === 'true' ? 'enabled' : 'disabled'}`);
       }
     } else if (action.id === 'overwrite') {
       const OVERWRITE_OPTIONS = [
@@ -190,7 +293,7 @@ async function interactiveConfig(activeConfig) {
       );
       if (choice) {
         await setConfigValue('overwrite', choice.id);
-        console.log(mark('success', `File overwrite ${choice.id === 'true' ? 'enabled' : 'disabled'}\n`));
+        notice = mark('success', `File overwrite ${choice.id === 'true' ? 'enabled' : 'disabled'}`);
       }
     } else if (action.id === 'playlist') {
       const PLAYLIST_OPTIONS = [
@@ -205,11 +308,19 @@ async function interactiveConfig(activeConfig) {
       );
       if (choice) {
         await setConfigValue('playlist', choice.id);
-        console.log(mark('success', `Playlist behavior: ${choice.id === 'true' ? 'download entire playlist' : 'single track only'}\n`));
+        notice = mark('success', `Playlist behavior: ${choice.id === 'true' ? 'download entire playlist' : 'single track only'}`);
       }
     } else if (action.id === 'reset') {
-      await resetConfig();
-      console.log(mark('success', 'Configuration reset to default values.\n'));
+      const confirmRaw = await ask('Reset all settings to defaults? [y/N]', 'n');
+      if (confirmRaw === null) continue;
+      renderedLines += 1;
+      const confirm = confirmRaw.toLowerCase();
+      if (confirm === 'y' || confirm === 'yes' || confirm === 's' || confirm === 'si') {
+        await resetConfig();
+        notice = mark('success', 'Configuration reset to default values.');
+      } else {
+        notice = mark('info', color.dim('Reset cancelled.'));
+      }
     }
   }
 }
@@ -222,6 +333,7 @@ async function interactiveMenu(userConfig = {}) {
   header();
 
   let activeConfig = { ...userConfig };
+  console.log(`${formatConfigSummary(activeConfig)}\n`);
 
   const MENU_OPTIONS = [
     { id: 'search', label: 'Search and download track' },
@@ -229,6 +341,7 @@ async function interactiveMenu(userConfig = {}) {
     { id: 'batch', label: 'Download from list file (.txt)' },
     { id: 'config', label: 'Settings & Configuration' },
     { id: 'doctor', label: 'System Diagnostics' },
+    { id: 'update', label: 'Check for updates' },
     { id: 'exit', label: 'Exit' },
   ];
 
@@ -274,7 +387,7 @@ async function interactiveMenu(userConfig = {}) {
       }
       console.log('');
     } else if (selected.id === 'batch') {
-      const rawFilePath = await ask('Path to list file (.txt)');
+      const rawFilePath = await ask('Path to list file (.txt — you can drag & drop)');
       if (rawFilePath === null) continue;
       const filePath = rawFilePath.trim().replace(/^['"]+|['"]+$/g, '');
       if (filePath) {
@@ -289,8 +402,12 @@ async function interactiveMenu(userConfig = {}) {
       console.log('');
     } else if (selected.id === 'config') {
       activeConfig = await interactiveConfig(activeConfig);
+      console.log(`${formatConfigSummary(activeConfig)}\n`);
     } else if (selected.id === 'doctor') {
-      await doctor();
+      await doctor({ showHeader: false });
+      console.log('');
+    } else if (selected.id === 'update') {
+      await update({ showHeader: false });
       console.log('');
     }
   }
@@ -357,22 +474,22 @@ async function executeDownload(tokens, userConfig = {}) {
 
       if ((meta.isAlbum || meta.isPlaylist) && meta.tracks?.length) {
         if (meta.isPlaylist) {
-          const playlistLines = [
-            `  ${color.dim('Playlist')} ${color.bold(meta.title)}`,
-            `  ${color.dim('Curator ')} ${meta.artist || color.dim('(unknown)')}`,
-            `  ${color.dim('Tracks  ')} ${meta.tracks.length} songs`,
+          const playlistRows = [
+            ['Playlist', color.bold(meta.title)],
+            ['Curator', meta.artist || color.dim('(unknown)')],
+            ['Tracks', `${meta.tracks.length} songs`],
           ];
           if (meta.service === 'Spotify' && meta.tracks.length >= 100) {
-            playlistLines.push(`  ${color.dim('Note    ')} ${color.dim('Spotify embeds expose up to 100 tracks')}`);
+            playlistRows.push(['Note', color.dim('Spotify embeds expose up to 100 tracks')]);
           }
-          card(`✦ ${meta.service} playlist detected (${meta.tracks.length} tracks)`, playlistLines);
+          card(`✦ ${meta.service} playlist detected (${meta.tracks.length} tracks)`, kvLines(playlistRows));
         } else {
-          card(`✦ ${meta.service} album detected (${meta.tracks.length} tracks)`, [
-            `  ${color.dim('Album   ')} ${color.bold(meta.title)}`,
-            `  ${color.dim('Artist  ')} ${meta.artist || color.dim('(unknown)')}`,
-            `  ${color.dim('Year    ')} ${meta.year || color.dim('(unknown)')}`,
-            `  ${color.dim('Tracks  ')} ${meta.tracks.length} songs`,
-          ]);
+          card(`✦ ${meta.service} album detected (${meta.tracks.length} tracks)`, kvLines([
+            ['Album', color.bold(meta.title)],
+            ['Artist', meta.artist || color.dim('(unknown)')],
+            ['Year', meta.year || color.dim('(unknown)')],
+            ['Tracks', `${meta.tracks.length} songs`],
+          ]));
         }
         console.log('');
 
@@ -451,33 +568,13 @@ async function executeBatch(filename, tokens, userConfig = {}) {
   const startTime = Date.now();
   const results = await runBatchPipeline(entries, options);
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-  const successful = results.filter((item) => item.ok).length;
-  const failed = results.length - successful;
 
   if (!results.length) {
     throw new Error('No downloadable entries found in the list. Check your Spotify or Apple Music links.');
   }
 
-  console.log('');
-  if (successful === results.length) {
-    card(color.green('✔ Download completed'), [
-      `  ${color.dim('Tracks  ')} ${color.green(`${successful} downloaded`)} ${color.dim(`(${elapsed}s)`)}`,
-      `  ${color.dim('Output  ')} ${options.output}`,
-    ]);
-  } else {
-    const failedLines = results
-      .filter((item) => !item.ok)
-      .map((item) => `  ${color.red('✖')} ${color.bold(item.display || item.title || item.url || 'Track')}: ${color.dim(item.error || 'Download failed')}`);
-    card(color.yellow('▲ Download with warnings'), [
-      `  ${color.dim('Tracks  ')} ${color.green(`${successful} completed`)} · ${color.red(`${failed} failed`)} ${color.dim(`(${elapsed}s)`)}`,
-      `  ${color.dim('Output  ')} ${options.output}`,
-      '',
-      color.bold('Skipped or failed tracks:'),
-      ...failedLines.slice(0, 10),
-      ...(failedLines.length > 10 ? [`  ${color.dim(`... and ${failedLines.length - 10} more`)}`] : []),
-    ]);
-  }
-  if (failed) process.exitCode = 1;
+  renderDownloadSummary(results, elapsed, options.output, false);
+  if (results.some((item) => !item.ok)) process.exitCode = 1;
 }
 
 async function executeSearchInteractive(initialQuery, tokens, userConfig = {}) {
@@ -508,40 +605,40 @@ async function executeSearchInteractive(initialQuery, tokens, userConfig = {}) {
       continue;
     }
 
-    const best = candidates[0];
     const coverNotice = (options.cover === false || options.thumbnail === false) ? color.dim(' · no cover') : '';
     const formatTag = `${options.format.toUpperCase()}${coverNotice}`;
-
-    console.log(mark('info', `Found: ${color.bold(best.title)} ${color.dim(`[${best.duration}] · ${best.uploader}`)} ${color.dim(`(${formatTag})`)}`));
-
-    const confirmRaw = await ask('Is this the track? [Y/n]', 'y');
-    if (confirmRaw === null) return;
-    const confirm = confirmRaw.toLowerCase();
-
-    if (confirm === 'y' || confirm === 'yes' || confirm === 's' || confirm === 'si' || confirm === '') {
-      await executeQueue([best.url], options, true);
-      return;
-    }
+    const choices = [...candidates, { isRetry: true }];
 
     const selected = await selectItemInteractive(
-      candidates,
-      (c) => `${c.title} ${color.dim(`[${c.duration}] · ${c.uploader}`)}`,
+      choices,
+      (c) => c.isRetry
+        ? color.cyan('↺ Search again…')
+        : `${c.title} ${color.dim(`[${c.duration}] · ${c.uploader}`)}`,
       ask,
-      { title: color.bold('Select an option:'), clearOnSelect: true }
+      {
+        title: `${color.bold(`Results for "${query}"`)} ${color.dim(`(${formatTag})`)}`,
+        clearOnSelect: true,
+      }
     );
 
-    if (selected) {
-      console.log(mark('info', `Selected: ${color.bold(selected.title)} ${color.dim(`[${selected.duration}] · ${selected.uploader}`)} ${color.dim(`(${formatTag})`)}\n`));
-      await executeQueue([selected.url], options, true);
-      return;
-    }
-
-    const retryQuery = await ask('Enter another search query (or Enter to cancel)');
-    if (!retryQuery) {
+    if (!selected) {
       console.log(color.dim('Download cancelled.'));
       return;
     }
-    query = sanitizeSearchQuery(retryQuery);
+
+    if (selected.isRetry) {
+      const retryQuery = await ask('Enter another search query (or Enter to cancel)');
+      if (!retryQuery) {
+        console.log(color.dim('Download cancelled.'));
+        return;
+      }
+      query = sanitizeSearchQuery(retryQuery);
+      continue;
+    }
+
+    console.log(mark('info', `Selected: ${color.bold(selected.title)} ${color.dim(`[${selected.duration}] · ${selected.uploader}`)} ${color.dim(`(${formatTag})`)}\n`));
+    await executeQueue([selected.url], options, true);
+    return;
   }
 }
 
@@ -575,15 +672,15 @@ async function executeConfig(tokens) {
   if (!subcommand) {
     const cfg = await loadConfig();
     const configPath = getConfigPath();
-    const lines = [
-      `  ${color.dim('Format          ')} ${color.bold(cfg.format)}`,
-      `  ${color.dim('Output          ')} ${color.bold(cfg.output)}`,
-      `  ${color.dim('Concurrency     ')} ${color.bold(String(cfg.concurrency))}`,
-      `  ${color.dim('Cover art       ')} ${color.bold(cfg.cover !== false ? 'enabled' : 'disabled')}`,
-      `  ${color.dim('Overwrite       ')} ${color.bold(cfg.overwrite ? 'enabled' : 'disabled')}`,
-      `  ${color.dim('Playlist mode   ')} ${color.bold(cfg.playlist ? 'full playlist' : 'single track only')}`,
-    ];
-    lines.push(`  ${color.dim('Config file     ')} ${color.dim(configPath)}`);
+    const lines = kvLines([
+      ['Format', color.bold(cfg.format)],
+      ['Output', color.bold(cfg.output)],
+      ['Concurrency', color.bold(String(cfg.concurrency))],
+      ['Cover art', color.bold(cfg.cover !== false ? 'enabled' : 'disabled')],
+      ['Overwrite', color.bold(cfg.overwrite ? 'enabled' : 'disabled')],
+      ['Playlist mode', color.bold(cfg.playlist ? 'full playlist' : 'single track only')],
+      ['Config file', color.dim(configPath)],
+    ]);
     card('⚙ TrackCLI Configuration', lines);
     console.log(`\n${color.bold('Available commands:')}`);
     console.log(`  ${color.cyan('trackcli config set <key> <value>')}`);
@@ -636,46 +733,22 @@ async function executeQueue(urls, options, requirementsAlreadyChecked = false) {
   const startTime = Date.now();
   const results = await runQueue(urls, options);
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-  const successful = results.filter((item) => item.ok).length;
-  const failed = results.length - successful;
 
-  console.log('');
-  if (successful === results.length) {
-    if (urls.length === 1) {
-      console.log(mark('success', `${color.green('Download completed')} ${color.dim(`(${elapsed}s) →`)} ${color.dim(options.output)}\n`));
-    } else {
-      card(color.green('✔ Download completed'), [
-        `  ${color.dim('Tracks  ')} ${color.green(`${successful} downloaded`)} ${color.dim(`(${elapsed}s)`)}`,
-        `  ${color.dim('Output  ')} ${options.output}`,
-      ]);
-    }
-  } else {
-    const failedLines = results
-      .filter((item) => !item.ok)
-      .map((item) => `  ${color.red('✖')} ${color.bold(item.title || item.url || 'Track')}: ${color.dim(item.error || 'Download failed')}`);
-    card(color.yellow('▲ Download with warnings'), [
-      `  ${color.dim('Tracks  ')} ${color.green(`${successful} completed`)} · ${color.red(`${failed} failed`)} ${color.dim(`(${elapsed}s)`)}`,
-      `  ${color.dim('Output  ')} ${options.output}`,
-      '',
-      color.bold('Skipped or failed tracks:'),
-      ...failedLines.slice(0, 10),
-      ...(failedLines.length > 10 ? [`  ${color.dim(`... and ${failedLines.length - 10} more`)}`] : []),
-    ]);
-  }
-  if (failed) process.exitCode = 1;
+  renderDownloadSummary(results, elapsed, options.output, urls.length === 1);
+  if (results.some((item) => !item.ok)) process.exitCode = 1;
 }
 
-async function doctor() {
-  header();
+async function doctor({ showHeader = true } = {}) {
+  if (showHeader) header();
   const spinner = createSpinner('Checking dependencies…');
   const status = await inspectRequirements();
   spinner.stop();
 
-  card('◆ System Diagnostics', [
-    `  ${color.dim('yt-dlp  ')} ${status.ytDlp ? mark('success', status.ytDlp) : mark('error', 'not found')}`,
-    `  ${color.dim('ffmpeg  ')} ${status.ffmpeg ? mark('success', status.ffmpeg) : mark('error', 'not found')}`,
-    `  ${color.dim('node    ')} ${mark('success', process.version)}`,
-  ]);
+  card('◆ System Diagnostics', kvLines([
+    ['yt-dlp', status.ytDlp ? mark('success', status.ytDlp) : mark('error', 'not found')],
+    ['ffmpeg', status.ffmpeg ? mark('success', status.ffmpeg) : mark('error', 'not found')],
+    ['node', mark('success', process.version)],
+  ]));
 
   if (!status.ytDlp || !status.ffmpeg) {
     console.log(`\n${color.bold('Installation:')}`);
@@ -685,26 +758,35 @@ async function doctor() {
   }
 }
 
-async function update() {
-  header();
-  const spinner = createSpinner('Checking for TrackCLI releases on GitHub…');
+async function update({ showHeader = true } = {}) {
+  if (showHeader) header();
+  const spinner = createSpinner('Checking for TrackCLI updates on npm…');
 
-  let targetVersion = `v${VERSION}`;
+  let latestVersion = '';
   try {
-    const res = await fetch('https://api.github.com/repos/01-Menjivar/TrackCLI/releases/latest', {
+    const res = await fetch('https://registry.npmjs.org/@oscar_ayala/trackcli/latest', {
       headers: { 'User-Agent': 'TrackCLI' },
       signal: AbortSignal.timeout(5_000),
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.tag_name) targetVersion = data.tag_name;
+      if (data.version) latestVersion = String(data.version);
     }
   } catch {}
 
-  spinner.text = `Installing TrackCLI ${targetVersion}…`;
-  const tarballUrl = `https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/${targetVersion}.tar.gz`;
+  if (latestVersion && latestVersion === VERSION) {
+    spinner.stop();
+    card(color.green('✔ TrackCLI is already up to date'), kvLines([
+      ['Version', color.green(`v${VERSION}`)],
+      ['Source', 'npm (@oscar_ayala/trackcli)'],
+    ]));
+    return;
+  }
 
-  const child = spawnTracked('npm', ['install', '--global', tarballUrl], {
+  const targetLabel = latestVersion ? `v${latestVersion}` : 'latest';
+  spinner.text = `Installing TrackCLI ${targetLabel}…`;
+
+  const child = spawnTracked('npm', ['install', '--global', '@oscar_ayala/trackcli@latest'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     // npm is a .cmd shim on Windows. Its arguments are fixed constants here.
     shell: process.platform === 'win32',
@@ -721,16 +803,15 @@ async function update() {
   spinner.stop();
 
   if (exitCode === 0) {
-    card(color.green('✔ TrackCLI updated successfully'), [
-      `  ${color.dim('Version ')} ${color.green(targetVersion)}`,
-      `  ${color.dim('Source  ')} GitHub (01-Menjivar/TrackCLI)`,
-    ]);
+    card(color.green('✔ TrackCLI updated successfully'), kvLines([
+      ['Version', color.green(targetLabel)],
+      ['Source', 'npm (@oscar_ayala/trackcli)'],
+    ]));
   } else {
-    card(color.yellow('▲ Could not complete automatic update'), [
-      `  ${color.dim('Detail ')} ${errorOut.trim() || 'Permission or network error'}`,
-      `  ${color.dim('Action ')}`,
-      `  ${color.cyan(`npm install -g ${tarballUrl}`)}`,
-    ]);
+    card(color.yellow('▲ Could not complete automatic update'), kvLines([
+      ['Detail', errorOut.trim() || 'Permission or network error'],
+      ['Action', color.cyan('npm install -g @oscar_ayala/trackcli@latest')],
+    ]));
     process.exitCode = 1;
   }
 }
@@ -758,6 +839,12 @@ export async function run(argv) {
   if (!command || command === 'interactive' || command === 'menu') return interactiveMenu(userConfig);
   if (command === 'search' || command === 'find') {
     header();
+    const { positional } = parseOptions(rest, userConfig);
+    const query = sanitizeSearchQuery(positional.join(' '));
+    if (!query) throw new Error('Specify the track name. Example: trackcli search "Artist - Song"');
+    if (process.stdin.isTTY) {
+      return executeSearchInteractive(query, rest, userConfig);
+    }
     return executeSearch(rest, userConfig);
   }
   if (command === 'download' || command === 'get') {
@@ -783,12 +870,10 @@ export async function run(argv) {
 
   if (!command.startsWith('-') || argv.some((arg) => !arg.startsWith('-'))) {
     header();
-    if (process.stdin.isTTY && !argv.some((arg) => arg.startsWith('-'))) {
-      const { positional } = parseOptions(argv, userConfig);
-      const query = positional.join(' ').trim();
-      if (query) {
-        return executeSearchInteractive(query, argv.filter((a) => a.startsWith('-')), userConfig);
-      }
+    const { positional } = parseOptions(argv, userConfig);
+    const query = sanitizeSearchQuery(positional.join(' '));
+    if (process.stdin.isTTY && query) {
+      return executeSearchInteractive(query, argv, userConfig);
     }
     return executeSearch(argv, userConfig);
   }

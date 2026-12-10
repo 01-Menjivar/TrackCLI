@@ -33,7 +33,7 @@ export const color = {
   emerald: rgb(16, 185, 129, '32'),
   yellow: rgb(251, 191, 36, '33'),
   red: rgb(248, 113, 113, '31'),
-  dim: rgb(148, 163, 184, '90'),
+  dim: code('2'),
   white: rgb(248, 250, 252, '37'),
   bold: code('1'),
   italic: code('3'),
@@ -72,23 +72,68 @@ export function stripAnsi(text) {
   return String(text).replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
 }
 
+function isZeroWidthCodePoint(cp) {
+  return (
+    cp === 0x200d ||
+    (cp >= 0x0300 && cp <= 0x036f) ||
+    (cp >= 0x1ab0 && cp <= 0x1aff) ||
+    (cp >= 0x1dc0 && cp <= 0x1dff) ||
+    (cp >= 0x20d0 && cp <= 0x20ff) ||
+    (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    (cp >= 0xfe20 && cp <= 0xfe2f) ||
+    (cp >= 0xe0100 && cp <= 0xe01ef)
+  );
+}
+
+function isWideCodePoint(cp) {
+  return (
+    cp >= 0x1100 && (
+      cp <= 0x115f ||
+      cp === 0x2329 || cp === 0x232a ||
+      (cp >= 0x2e80 && cp <= 0x303e) ||
+      (cp >= 0x3040 && cp <= 0xa4cf) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe10 && cp <= 0xfe19) ||
+      (cp >= 0xfe30 && cp <= 0xfe6f) ||
+      (cp >= 0xff01 && cp <= 0xff60) ||
+      (cp >= 0xffe0 && cp <= 0xffe6) ||
+      (cp >= 0x1f300 && cp <= 0x1faff) ||
+      (cp >= 0x20000 && cp <= 0x3fffd)
+    )
+  );
+}
+
+export function displayWidth(text) {
+  const plain = stripAnsi(text);
+  let width = 0;
+  for (const ch of plain) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined || isZeroWidthCodePoint(cp)) continue;
+    width += isWideCodePoint(cp) ? 2 : 1;
+  }
+  return width;
+}
+
 export function truncateAnsi(str, maxLen) {
-  const plain = stripAnsi(str);
-  if (plain.length <= maxLen) return str;
+  if (displayWidth(str) <= maxLen) return str;
   if (maxLen <= 1) return '…';
 
   const targetLen = maxLen - 1;
   let visible = 0;
   let out = '';
-  const regex = /(\x1B\[[0-?]*[ -/]*[@-~])|([\s\S])/g;
+  const regex = /(\x1B\[[0-?]*[ -/]*[@-~])|([\s\S])/gu;
   let match;
   while ((match = regex.exec(str)) !== null) {
     if (match[1]) {
       out += match[1];
     } else {
-      if (visible < targetLen) {
-        out += match[2];
-        visible++;
+      const ch = match[2];
+      const cp = ch.codePointAt(0);
+      const charWidth = cp === undefined || isZeroWidthCodePoint(cp) ? 0 : (isWideCodePoint(cp) ? 2 : 1);
+      if (visible + charWidth <= targetLen) {
+        out += ch;
+        visible += charWidth;
       } else {
         break;
       }
@@ -97,26 +142,45 @@ export function truncateAnsi(str, maxLen) {
   return out + '…\x1b[0m';
 }
 
+export function kvLines(rows) {
+  const maxKeyWidth = rows.reduce((max, [key]) => Math.max(max, displayWidth(key)), 0);
+  return rows.map(([key, value]) => {
+    const pad = ' '.repeat(Math.max(0, maxKeyWidth - displayWidth(key)) + 2);
+    return `  ${color.dim(`${key}${pad}`)}${value}`;
+  });
+}
+
 export function card(title, lines) {
-  const content = [color.bold(title), ...lines];
-  const maxLineLength = Math.max(...content.map(stripAnsi).map((line) => line.length));
+  const titleLine = color.bold(title);
+  const content = [titleLine, ...lines];
+  const maxLineLength = Math.max(...content.map(displayWidth));
   const termColumns = process.stdout.columns || 80;
   const maxWidth = Math.max(30, Math.min(termColumns - 2, 78));
   const width = Math.min(maxWidth, Math.max(24, maxLineLength + 4));
   const innerWidth = width - 4;
 
-  console.log(color.dim(`╭${'─'.repeat(width - 2)}╮`));
-  for (const rawLine of content) {
+  const printRow = (rawLine) => {
     const line = truncateAnsi(rawLine, innerWidth);
-    const visibleLength = stripAnsi(line).length;
+    const visibleLength = displayWidth(line);
     const padding = Math.max(0, innerWidth - visibleLength);
     console.log(color.dim('│') + ` ${line}${' '.repeat(padding)} ` + color.dim('│'));
+  };
+
+  console.log(color.dim(`╭${'─'.repeat(width - 2)}╮`));
+  printRow(titleLine);
+  if (lines.length > 0) {
+    console.log(color.dim(`├${'─'.repeat(width - 2)}┤`));
+    for (const rawLine of lines) {
+      printRow(rawLine);
+    }
   }
   console.log(color.dim(`╰${'─'.repeat(width - 2)}╯`));
+  return lines.length > 0 ? content.length + 3 : content.length + 2;
 }
 
+const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
 export function createSpinner(initialText = '') {
-  const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   let frameIndex = 0;
   let currentText = initialText;
   let interval = null;
@@ -126,7 +190,7 @@ export function createSpinner(initialText = '') {
     if (!isTTY) return;
     const maxLen = Math.max(10, (process.stdout.columns || 80) - 4);
     const text = truncateAnsi(currentText, maxLen);
-    const frame = color.cyan(frames[frameIndex % frames.length]);
+    const frame = color.cyan(SPINNER_FRAMES[frameIndex % SPINNER_FRAMES.length]);
     process.stdout.write(`\r\x1b[2K${frame} ${text}`);
     frameIndex++;
   };
@@ -172,12 +236,25 @@ export function createSpinner(initialText = '') {
     return spinner;
   };
 
+  const log = (message, isError = false) => {
+    if (isTTY && interval) {
+      process.stdout.write('\r\x1b[2K');
+    }
+    if (isError) console.error(message);
+    else console.log(message);
+    if (isTTY && interval) {
+      render();
+    }
+    return spinner;
+  };
+
   const spinner = {
     start,
     stop,
     succeed,
     fail,
     update,
+    log,
     get text() { return currentText; },
     set text(val) { update(val); },
   };
@@ -187,22 +264,35 @@ export function createSpinner(initialText = '') {
 }
 
 let lastProgressTime = 0;
+let progressStatusInterval = null;
+let progressStatusFrame = 0;
+let progressStatusText = '';
+let progressStatusLabel = '';
+
+function stopProgressStatus() {
+  if (progressStatusInterval) {
+    clearInterval(progressStatusInterval);
+    progressStatusInterval = null;
+  }
+}
 
 export function progress(percent, stats = {}) {
+  stopProgressStatus();
   const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
   const termColumns = process.stdout.columns || 80;
   const blocks = termColumns < 60 ? 10 : termColumns < 90 ? 14 : 18;
   const filled = Math.round((safePercent / 100) * blocks);
   const empty = Math.max(0, blocks - filled);
-  const bar = `${color.cyan('█'.repeat(filled))}${color.dim('░'.repeat(empty))}`;
+  const bar = `${color.cyan('━'.repeat(filled))}${color.dim('─'.repeat(empty))}`;
 
   const details = typeof stats === 'string' ? { label: stats } : stats;
   const percentStr = `${safePercent.toFixed(1).padStart(5, ' ')}%`;
+  const size = details.size ? ` ${color.dim('·')} ${color.dim(details.size)}` : '';
   const speed = details.speed ? ` ${color.dim('·')} ${color.dim(details.speed)}` : '';
   const eta = details.eta ? ` ${color.dim('·')} ${color.dim(`ETA ${details.eta}`)}` : '';
   const label = details.label ? ` ${color.dim('·')} ${details.label}` : '';
 
-  const line = `  ${bar} ${color.bold(color.cyan(percentStr))}${speed}${eta}${label}`;
+  const line = `  ${bar} ${color.bold(color.cyan(percentStr))}${size}${speed}${eta}${label}`;
   const truncated = truncateAnsi(line, termColumns - 2);
 
   if (process.stdout.isTTY) {
@@ -217,9 +307,33 @@ export function progress(percent, stats = {}) {
   }
 }
 
+function renderProgressStatus() {
+  if (!process.stdout.isTTY) return;
+  const termColumns = process.stdout.columns || 80;
+  const frame = color.cyan(SPINNER_FRAMES[progressStatusFrame % SPINNER_FRAMES.length]);
+  const suffix = progressStatusLabel ? ` ${color.dim('·')} ${color.dim(progressStatusLabel)}` : '';
+  const line = `  ${frame} ${color.bold(progressStatusText)}${suffix}`;
+  const truncated = truncateAnsi(line, termColumns - 2);
+  hideCursor();
+  process.stdout.write(`\r\x1b[2K${truncated}`);
+  progressStatusFrame++;
+}
+
+export function progressStatus(statusText, label = '') {
+  if (!process.stdout.isTTY || process.env.CI) return;
+  progressStatusText = statusText;
+  progressStatusLabel = label;
+  renderProgressStatus();
+  if (!progressStatusInterval) {
+    progressStatusInterval = setInterval(renderProgressStatus, 80);
+    progressStatusInterval.unref?.();
+  }
+}
+
 export function endProgress() {
+  stopProgressStatus();
   if (process.stdout.isTTY) {
-    process.stdout.write('\r\x1b[2K\n');
+    process.stdout.write('\r\x1b[2K');
     showCursor();
   }
 }
@@ -250,18 +364,31 @@ export async function selectItemInteractive(
   hideCursor();
 
   const titleLines = title ? title.split('\n').length : 0;
+  const showNumbers = items.length <= 9;
+  const styleSelectedLabel = (raw) => {
+    const firstAnsi = raw.indexOf('\x1b[');
+    if (firstAnsi === -1) return color.bold(color.cyan(raw));
+    if (firstAnsi === 0) return color.bold(raw);
+    return `${color.bold(color.cyan(raw.slice(0, firstAnsi)))}${raw.slice(firstAnsi)}`;
+  };
   const render = () => {
     const termColumns = process.stdout.columns || 80;
-    const maxLabelLen = Math.max(12, termColumns - 6);
+    const prefixWidth = showNumbers ? 5 : 2;
+    const maxLabelLen = Math.max(12, termColumns - prefixWidth - 4);
     let text = title ? `${title}\n` : '';
     items.forEach((item, idx) => {
       const isSelected = idx === selectedIndex;
       const pointer = isSelected ? color.cyan('❯ ') : '  ';
-      const safeLabel = truncateAnsi(formatLabel(item), maxLabelLen);
-      const label = isSelected ? color.bold(color.cyan(safeLabel)) : color.dim(safeLabel);
-      text += `${pointer}${label}\n`;
+      const numPrefix = showNumbers
+        ? (isSelected ? `${color.cyan(`${idx + 1}.`)} ` : `${color.dim(`${idx + 1}.`)} `)
+        : '';
+      const rawLabel = formatLabel(item, isSelected);
+      const safeLabel = truncateAnsi(rawLabel, maxLabelLen);
+      const label = isSelected ? styleSelectedLabel(safeLabel) : safeLabel;
+      text += `${pointer}${numPrefix}${label}\n`;
     });
-    text += `\n  ${color.dim('↑/↓')} ${color.dim('navigate ·')} ${color.bold('Enter')} ${color.dim('select ·')} ${color.bold('Esc')} ${color.dim('cancel')}\n`;
+    const jumpHint = showNumbers ? ` ${color.dim(`1-${items.length} jump ·`)}` : '';
+    text += `\n  ${color.dim('↑/↓ navigate ·')}${jumpHint} ${color.bold('Enter')} ${color.dim('select ·')} ${color.bold('Esc')} ${color.dim('cancel')}\n`;
     return text;
   };
 

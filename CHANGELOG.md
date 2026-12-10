@@ -5,6 +5,21 @@ All notable changes to TrackCLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-10
+
+### Added
+- **Live concurrent & batch progress**: Show an animated footer status indicator during parallel queues and batch pipelines while printing completed/failed tracks cleanly above it.
+- **Animated post-processing status**: Display an animated spinner during FFmpeg audio conversion, metadata tagging, and cover art embedding on single-track downloads.
+- **Interactive menu enhancements**: Show an active configuration summary bar under the header, add a `Check for updates` option, require `[y/N]` confirmation before resetting config, refresh the configuration card in place, and hint drag-and-drop for batch `.txt` paths.
+- **Scoped npm distribution**: Publish as `@oscar_ayala/trackcli` (keeping `trackcli` and `track` binaries) and update `trackcli update`, `install.sh`, and `install.ps1` to install and check updates directly from npm.
+
+### Changed
+- **Direct 5-result interactive picker**: Show the top 5 YouTube candidates immediately (with `#1` preselected, `1-N` jump keys, and a `↺ Search again…` option) instead of requiring a separate `[Y/n]` confirmation step first.
+- **Consistent TTY search routing**: Always prompt interactively when searching by text in a TTY even when flags like `--format`, `-o`, or `-m` are provided; URLs and batch files continue to download directly.
+- **Honest download summaries**: Separate `downloaded`, `skipped (already existed)`, and `failed` counts in completion summaries, capture final extracted audio filenames from `[ExtractAudio] Destination`, and display the shared album/playlist subfolder in `Output`.
+- **Terminal UI polish**: Add card title dividers (`├───┤`), CJK/emoji display-width calculation, auto-aligned key-value rows (`kvLines`), theme-adaptive native ANSI dim, sleeker `━`/`─` progress bars with file size, unified `✖` error icons, and no duplicate headers inside interactive mode.
+- **Clearer HTTP 403 guidance**: Suggest updating `yt-dlp` and clearing its cache (`yt-dlp --rm-cache-dir`) when YouTube returns HTTP 403.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

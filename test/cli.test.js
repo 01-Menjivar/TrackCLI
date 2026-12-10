@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ask, run } from '../src/cli.js';
+import { ask, formatConfigSummary, resolveSummaryOutput, run, summarizeResults } from '../src/cli.js';
+import { stripAnsi } from '../src/ui.js';
 
 test('Smart CLI Routing: detecta y procesa ayuda y versión', async () => {
   let logOut = '';
@@ -88,4 +89,43 @@ test('config set muestra la clave canónica y valor real al usar alias como mini
     else process.env.TRACKCLI_CONFIG_DIR = originalEnv;
     await rm(tempDir, { recursive: true, force: true });
   }
+});
+
+test('formatConfigSummary resume preferencias activas de forma compacta', () => {
+  const plain = stripAnsi(formatConfigSummary({
+    format: 'opus',
+    output: '/tmp/music',
+    concurrency: 4,
+    cover: false,
+    overwrite: true,
+    playlist: true,
+  }));
+  assert.ok(plain.includes('opus'));
+  assert.ok(plain.includes('/tmp/music'));
+  assert.ok(plain.includes('concurrency 4'));
+  assert.ok(plain.includes('cover off'));
+  assert.ok(plain.includes('overwrite'));
+  assert.ok(plain.includes('playlist'));
+});
+
+test('summarizeResults y resolveSummaryOutput separan descargados, omitidos, fallidos y subcarpeta común', () => {
+  const results = [
+    { ok: true, skipped: false, outputDir: '/music/Artist - Album' },
+    { ok: true, skipped: true, outputDir: '/music/Artist - Album' },
+    { ok: false, error: 'HTTP 403' },
+  ];
+  assert.deepEqual(summarizeResults(results), {
+    downloaded: 1,
+    skipped: 1,
+    failed: 1,
+    successful: 2,
+  });
+  assert.equal(resolveSummaryOutput(results, '/music'), '/music/Artist - Album');
+  assert.equal(
+    resolveSummaryOutput([
+      { ok: true, outputDir: '/music/Album A' },
+      { ok: true, outputDir: '/music/Album B' },
+    ], '/music'),
+    '/music'
+  );
 });

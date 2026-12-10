@@ -109,10 +109,10 @@ fi
 
 # 3. Install TrackCLI
 echo "› Installing TrackCLI..."
-if [[ -f "./package.json" ]] && grep -q '"name": "trackcli"' "./package.json" 2>/dev/null; then
+if [[ -f "./package.json" ]] && grep -q '"name": "@oscar_ayala/trackcli"' "./package.json" 2>/dev/null; then
   npm link
 else
-  npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.3.0.tar.gz
+  npm install --global @oscar_ayala/trackcli@latest
 fi
 
 echo ""

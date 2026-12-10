@@ -49,13 +49,13 @@ $isTrackCliRepo = $false
 if (Test-Path ".\package.json") {
     try {
         $pkg = Get-Content ".\package.json" -Raw | ConvertFrom-Json
-        if ($pkg.name -eq "trackcli") { $isTrackCliRepo = $true }
+        if ($pkg.name -eq "@oscar_ayala/trackcli") { $isTrackCliRepo = $true }
     } catch {}
 }
 if ($isTrackCliRepo) {
     npm link
 } else {
-    npm install --global https://github.com/01-Menjivar/TrackCLI/archive/refs/tags/v0.3.0.tar.gz
+    npm install --global @oscar_ayala/trackcli@latest
 }
 
 Write-Host ""

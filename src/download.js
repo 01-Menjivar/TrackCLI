@@ -1,9 +1,9 @@
 import { mkdir, readFile, stat } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { buildYtDlpArgs, expandHomePath, sanitizeMediaUrl, sanitizeSearchQuery } from './args.js';
 import { spawnTracked } from './process.js';
 import { ytDlpCommand } from './requirements.js';
-import { color, createSpinner, endProgress, mark, progress } from './ui.js';
+import { color, createSpinner, endProgress, mark, progress, progressStatus } from './ui.js';
 
 export function isWebUrl(value) {
   if (!value || typeof value !== 'string') return false;
@@ -877,7 +877,7 @@ function formatYtDlpError(rawFailure, status, signal) {
     return 'YouTube requires bot verification. Reduce concurrency with -c 2 or try again later.';
   }
   if (/HTTP Error 403: Forbidden/i.test(failure)) {
-    return 'Access denied by YouTube (HTTP 403). Your connection or IP was temporarily restricted.';
+    return 'Access denied by YouTube (HTTP 403). This is usually caused by an outdated yt-dlp — try updating yt-dlp and running "yt-dlp --rm-cache-dir" (or check your VPN/connection).';
   }
   if (/not recognized as an internal or external command|operable program or batch file/i.test(failure)) {
     return 'External dependency failed to execute (command not found in PATH or shell syntax error). Run "trackcli doctor" to verify dependencies.';
@@ -976,9 +976,8 @@ export async function resolveBatchEntries(entries, options = {}, onProgress = nu
   return rawResults.flat().filter(Boolean);
 }
 
-function cleanTitle(raw) {
-  const cleaned = raw.replace(/^\[download\]\s+(Destination|Deleting original file)\s*:?\s*/i, '').trim();
-  return basename(cleaned);
+function extractDestinationPath(raw) {
+  return raw.replace(/^\[(?:download|ExtractAudio)\]\s+(?:Destination|Deleting original file)\s*:?\s*/i, '').trim();
 }
 
 export async function downloadOne(url, options = {}, position) {
@@ -991,16 +990,23 @@ export async function downloadOne(url, options = {}, position) {
     shell: Boolean(process.platform === 'win32' && process.env.TRACKCLI_TEST_SHELL),
   });
   let title = url;
+  let filePath = '';
   let failure = '';
   const errorLines = [];
   let sawProgress = false;
   let skipped = false;
   const isConcurrent = Boolean(options.isConcurrent);
+  const formatLabel = String(options.format || 'mp3').toUpperCase();
 
   const processLine = (line, isError = false) => {
     if (!line) return;
     if (/has already been downloaded/i.test(line)) {
       skipped = true;
+      const alreadyMatch = line.match(/^\[download\]\s+(.+?)\s+has already been downloaded/i);
+      if (alreadyMatch && title === url) {
+        filePath = alreadyMatch[1].trim();
+        title = basename(filePath);
+      }
     }
     if (line.startsWith('[download]')) {
       const progressMatch = line.match(/\[download\]\s+([\d.]+)%(?:\s+of\s+~?([^\s]+))?(?:\s+at\s+([^\s]+))?(?:\s+ETA\s+([^\s]+))?/i);
@@ -1021,8 +1027,32 @@ export async function downloadOne(url, options = {}, position) {
         return;
       }
     }
-    if (/^\[download\]\s+Destination:/i.test(line)) title = cleanTitle(line);
-    if (/\[ExtractAudio\]|\[Metadata\]|\[ThumbnailsConvertor\]/.test(line)) title = title || url;
+    if (/^\[download\]\s+Destination:/i.test(line)) {
+      filePath = extractDestinationPath(line);
+      title = basename(filePath);
+    } else if (/^\[ExtractAudio\]\s+Destination:/i.test(line)) {
+      filePath = extractDestinationPath(line);
+      title = basename(filePath);
+      if (!isConcurrent) {
+        sawProgress = true;
+        progressStatus(`Converting to ${formatLabel}…`, `${position} ${title}`);
+      }
+    } else if (/^\[ExtractAudio\]/i.test(line)) {
+      if (!isConcurrent) {
+        sawProgress = true;
+        progressStatus(`Converting to ${formatLabel}…`, `${position} ${title}`);
+      }
+    } else if (/^\[Metadata\]/i.test(line)) {
+      if (!isConcurrent) {
+        sawProgress = true;
+        progressStatus('Writing metadata…', `${position} ${title}`);
+      }
+    } else if (/^\[(?:ThumbnailsConvertor|EmbedThumbnail)\]/i.test(line)) {
+      if (!isConcurrent) {
+        sawProgress = true;
+        progressStatus('Embedding cover art…', `${position} ${title}`);
+      }
+    }
     if (isError || /^ERROR:/i.test(line)) {
       const cleaned = line.replace(/^ERROR:\s*/i, '').trim();
       if (cleaned) {
@@ -1049,7 +1079,8 @@ export async function downloadOne(url, options = {}, position) {
     child.on('error', rejectDownload);
     child.on('close', (status, signal) => {
       if (sawProgress) endProgress();
-      if (status === 0) resolveDownload({ title, url, skipped });
+      const resolvedDir = filePath ? dirname(resolve(outputDir, filePath)) : outputDir;
+      if (status === 0) resolveDownload({ title, url, skipped, outputDir: resolvedDir });
       else rejectDownload(new Error(formatYtDlpError(failure, status, signal)));
     });
   });
@@ -1074,19 +1105,51 @@ export async function runQueue(jobs, options = {}) {
   const isConcurrent = jobs.length > 1;
   const results = new Array(jobs.length);
   let currentIndex = 0;
+  let active = 0;
+  let completed = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+
+  const statusSpinner = isConcurrent ? createSpinner(`Downloading 0/${jobs.length}…`) : null;
+  const updateStatus = () => {
+    if (!statusSpinner) return;
+    const parts = [
+      `Downloading ${active} active`,
+      `${completed}/${jobs.length} done`,
+    ];
+    if (skippedCount > 0) parts.push(`${skippedCount} skipped`);
+    if (failedCount > 0) parts.push(`${failedCount} failed`);
+    statusSpinner.update(parts.join(' · '));
+  };
+
+  const logLine = (message, isError = false) => {
+    if (statusSpinner) statusSpinner.log(message, isError);
+    else if (isError) console.error(message);
+    else console.log(message);
+  };
 
   const runJob = async (entry, index) => {
     const job = typeof entry === 'string' ? { url: entry } : entry;
     const label = `[${index + 1}/${jobs.length}]`;
     const jobOptions = { ...options, output, metadata: job.metadata, isConcurrent };
+    active++;
+    updateStatus();
     try {
       const result = await downloadOne(job.url, jobOptions, label);
       results[index] = { ...result, ok: true };
+      active--;
+      completed++;
+      if (result.skipped) skippedCount++;
+      updateStatus();
       const skipNotice = result.skipped ? ` ${color.dim('(already exists)')}` : '';
-      console.log(mark('success', `${color.bold(label)} ${result.title || job.url}${skipNotice}`));
+      logLine(mark('success', `${color.bold(label)} ${result.title || job.url}${skipNotice}`));
     } catch (error) {
       results[index] = { url: job.url, title: job.metadata?.title || (typeof entry === 'string' ? entry : job.url), ok: false, error: error.message };
-      console.error(mark('error', `${color.bold(label)} ${error.message}`));
+      active--;
+      completed++;
+      failedCount++;
+      updateStatus();
+      logLine(mark('error', `${color.bold(label)} ${error.message}`), true);
     }
   };
 
@@ -1100,7 +1163,11 @@ export async function runQueue(jobs, options = {}) {
     }
   });
 
-  await Promise.all(workers);
+  try {
+    await Promise.all(workers);
+  } finally {
+    statusSpinner?.stop();
+  }
   return results;
 }
 
@@ -1134,6 +1201,27 @@ export async function runBatchPipeline(entries, options = {}) {
 
   let downloadIndex = 0;
   let activeDownloads = 0;
+  let resolvedEntries = 0;
+  let discoveredJobs = 0;
+  let completedDownloads = 0;
+  let skippedDownloads = 0;
+  let failedDownloads = 0;
+
+  const statusSpinner = createSpinner(`Resolving 0/${sanitizedEntries.length}…`);
+  const updateStatus = () => {
+    const parts = [];
+    if (!resolutionDone) {
+      parts.push(`Resolving ${resolvedEntries}/${sanitizedEntries.length}`);
+    }
+    if (resolutionDone || activeDownloads > 0 || completedDownloads > 0 || discoveredJobs > 0) {
+      parts.push(`Downloading ${activeDownloads} active`);
+      const totalStr = resolutionDone ? `${completedDownloads}/${discoveredJobs}` : `${completedDownloads}/${discoveredJobs}+`;
+      parts.push(`${totalStr} done`);
+    }
+    if (skippedDownloads > 0) parts.push(`${skippedDownloads} skipped`);
+    if (failedDownloads > 0) parts.push(`${failedDownloads} failed`);
+    statusSpinner.update(parts.join(' · ') || 'Working…');
+  };
 
   let entryIndex = 0;
   const resolveWorker = async () => {
@@ -1177,6 +1265,8 @@ export async function runBatchPipeline(entries, options = {}) {
               if (job && !queuedUrls.has(job.url)) {
                 queuedUrls.add(job.url);
                 readyJobs.push(job);
+                discoveredJobs++;
+                updateStatus();
                 signalUpdate();
               }
             });
@@ -1203,6 +1293,7 @@ export async function runBatchPipeline(entries, options = {}) {
               ok: false,
               error: 'Could not extract metadata from streaming link.',
             });
+            failedDownloads++;
             continue;
           }
         } else if (isWebUrl(entry)) {
@@ -1226,6 +1317,7 @@ export async function runBatchPipeline(entries, options = {}) {
           if (queuedUrls.has(j.url)) continue;
           queuedUrls.add(j.url);
           readyJobs.push(j);
+          discoveredJobs++;
         }
         signalUpdate();
       } catch (err) {
@@ -1235,6 +1327,10 @@ export async function runBatchPipeline(entries, options = {}) {
           ok: false,
           error: `Error processing entry: ${err.message}`,
         });
+        failedDownloads++;
+      } finally {
+        resolvedEntries++;
+        updateStatus();
       }
     }
   };
@@ -1246,10 +1342,12 @@ export async function runBatchPipeline(entries, options = {}) {
 
   Promise.all(resolveWorkers).then(() => {
     resolutionDone = true;
+    updateStatus();
     signalUpdate();
   }).catch((err) => {
     resolutionError = err;
     resolutionDone = true;
+    updateStatus();
     signalUpdate();
   });
 
@@ -1277,16 +1375,23 @@ export async function runBatchPipeline(entries, options = {}) {
       const jobIsConcurrent = isConcurrent || readyJobs.length > 0 || activeDownloads > 0;
       const jobOptions = { ...options, output, metadata: job.metadata, isConcurrent: jobIsConcurrent };
       activeDownloads++;
+      updateStatus();
       try {
         const result = await downloadOne(job.url, jobOptions, label);
         results.push({ ...result, display: job.display, ok: true, jobIndex: jobPos - 1 });
+        activeDownloads--;
+        completedDownloads++;
+        if (result.skipped) skippedDownloads++;
+        updateStatus();
         const skipNotice = result.skipped ? ` ${color.dim('(already exists)')}` : '';
-        console.log(mark('success', `${color.bold(label)} ${result.title || job.url}${skipNotice}`));
+        statusSpinner.log(mark('success', `${color.bold(label)} ${result.title || job.url}${skipNotice}`));
       } catch (error) {
         results.push({ url: job.url, display: job.display, ok: false, error: error.message, jobIndex: jobPos - 1 });
-        console.error(mark('error', `${color.bold(label)} ${error.message}`));
-      } finally {
         activeDownloads--;
+        completedDownloads++;
+        failedDownloads++;
+        updateStatus();
+        statusSpinner.log(mark('error', `${color.bold(label)} ${error.message}`), true);
       }
     }
   };
@@ -1296,7 +1401,11 @@ export async function runBatchPipeline(entries, options = {}) {
     (_, idx) => downloadWorker(idx)
   );
 
-  await Promise.all([...resolveWorkers, ...downloadWorkers]);
+  try {
+    await Promise.all([...resolveWorkers, ...downloadWorkers]);
+  } finally {
+    statusSpinner.stop();
+  }
   if (resolutionError) throw resolutionError;
 
   return results;

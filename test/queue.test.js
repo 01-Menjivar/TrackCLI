@@ -824,3 +824,28 @@ test('isStreamingUrl y resolveStreamingMetadata soportan playlists públicas de 
     resetMetadataCache();
   }
 });
+
+test('downloadOne actualiza el título final y la subcarpeta desde [ExtractAudio] Destination', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'trackcli-test-'));
+  const output = join(directory, 'music');
+  const albumDir = join(output, 'Daft Punk - Discovery');
+  await createFakeYtDlp(directory, [
+    `[download] Destination: ${join(albumDir, '01 - One More Time.webm')}`,
+    '[download] 100.0% of 4.20MiB at 2.10MiB/s',
+    `[ExtractAudio] Destination: ${join(albumDir, '01 - One More Time.mp3')}`,
+    '[Metadata] Adding metadata to file',
+    '[EmbedThumbnail] ffmpeg: Adding thumbnail',
+  ]);
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${directory}${delimiter}${originalPath}`;
+  try {
+    const result = await downloadOne('https://example.com/one-more-time', {
+      format: 'mp3', output, single: true,
+    }, '[1/1]');
+    assert.equal(result.title, '01 - One More Time.mp3');
+    assert.equal(result.outputDir, albumDir);
+    assert.equal(result.skipped, false);
+  } finally {
+    process.env.PATH = originalPath;
+  }
+});
