@@ -868,16 +868,16 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function formatYtDlpError(rawFailure, status, signal) {
+export function formatYtDlpError(rawFailure, status, signal) {
   const failure = (rawFailure || '').trim();
   if (/HTTP Error 429|Too Many Requests/i.test(failure)) {
     return 'YouTube has temporarily rate-limited requests (HTTP 429). Reduce concurrency with -c 2 or wait a few minutes.';
   }
-  if (/Sign in to confirm you(?:'re| are) not a bot/i.test(failure)) {
-    return 'YouTube requires bot verification. Reduce concurrency with -c 2 or try again later.';
+  if (/Sign in to confirm you(?:['’]re| are) not a bot/i.test(failure)) {
+    return 'YouTube requires bot verification. Disable your VPN/proxy, reduce concurrency with -c 2, or configure cookies in ~/.config/yt-dlp/config (--cookies-from-browser <browser>).';
   }
   if (/HTTP Error 403: Forbidden/i.test(failure)) {
-    return 'Access denied by YouTube (HTTP 403). This is usually caused by an outdated yt-dlp — try updating yt-dlp and running "yt-dlp --rm-cache-dir" (or check your VPN/connection).';
+    return 'Access denied by YouTube (HTTP 403). Update yt-dlp (e.g. pip install -U "yt-dlp[default]" or brew upgrade yt-dlp), run "yt-dlp --rm-cache-dir", and check your VPN/connection.';
   }
   if (/not recognized as an internal or external command|operable program or batch file/i.test(failure)) {
     return 'External dependency failed to execute (command not found in PATH or shell syntax error). Run "trackcli doctor" to verify dependencies.';

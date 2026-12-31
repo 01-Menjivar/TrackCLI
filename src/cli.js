@@ -755,6 +755,15 @@ async function doctor({ showHeader = true } = {}) {
     if (process.platform === 'darwin') console.log(`  ${color.cyan('brew install yt-dlp ffmpeg')}`);
     else if (process.platform === 'win32') console.log(`  ${color.cyan('winget install yt-dlp.yt-dlp Gyan.FFmpeg')}`);
     else console.log(`  ${color.cyan('sudo apt install yt-dlp ffmpeg')}`);
+  } else {
+    const updateCmd = process.platform === 'darwin'
+      ? `${color.cyan('brew upgrade yt-dlp')} ${color.dim('or')} ${color.cyan('pip install -U "yt-dlp[default]"')}`
+      : process.platform === 'win32'
+        ? `${color.cyan('winget upgrade yt-dlp.yt-dlp')} ${color.dim('or')} ${color.cyan('pip install -U "yt-dlp[default]"')}`
+        : `${color.cyan('pip install -U "yt-dlp[default]"')} ${color.dim('or')} ${color.cyan('yt-dlp -U')}`;
+    console.log(`\n${color.bold('YouTube troubleshooting:')}`);
+    console.log(`  ${color.dim('Update yt-dlp:')} ${updateCmd}`);
+    console.log(`  ${color.dim('Clear cache:  ')} ${color.cyan('yt-dlp --rm-cache-dir')} ${color.dim('(fixes most HTTP 403 errors; disable VPN if bot-checked)')}`);
   }
 }
 

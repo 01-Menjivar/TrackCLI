@@ -129,3 +129,22 @@ test('summarizeResults y resolveSummaryOutput separan descargados, omitidos, fal
     '/music'
   );
 });
+
+test('doctor muestra diagnóstico del sistema y guía según dependencias instaladas', async () => {
+  let logOut = '';
+  const originalLog = console.log;
+  console.log = (...args) => { logOut += args.join(' ') + '\n'; };
+
+  try {
+    await run(['doctor']);
+    const plain = stripAnsi(logOut);
+    assert.ok(plain.includes('System Diagnostics'));
+    if (plain.includes('not found')) {
+      assert.ok(plain.includes('Installation:'));
+    } else {
+      assert.ok(plain.includes('yt-dlp --rm-cache-dir'));
+    }
+  } finally {
+    console.log = originalLog;
+  }
+});

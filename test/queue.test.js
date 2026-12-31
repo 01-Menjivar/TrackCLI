@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { downloadOne, escapeRegex, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs, setBoundedCache } from '../src/download.js';
+import { downloadOne, escapeRegex, extractMetaTags, fileExistsAndNotEmpty, findBestAudioSong, formatYtDlpError, isStreamingUrl, isWebUrl, mapConcurrent, MAX_CACHE_ENTRIES, parseDurationToSeconds, readQueue, resetMetadataCache, resetSearchCache, resolveBatchEntries, resolveStreamingMetadata, runBatchPipeline, runQueue, scoreAudioCandidate, searchSongs, setBoundedCache } from '../src/download.js';
 import { inspectRequirements, resetRequirementsCache } from '../src/requirements.js';
 
 if (process.platform === 'win32') {
@@ -848,4 +848,17 @@ test('downloadOne actualiza el título final y la subcarpeta desde [ExtractAudio
   } finally {
     process.env.PATH = originalPath;
   }
+});
+
+test('formatYtDlpError reconoce verificación de bot con apóstrofo tipográfico y guía en HTTP 403', () => {
+  const botCurly = formatYtDlpError('[youtube] cDAskmfxGxQ: Sign in to confirm you’re not a bot.', 1, null);
+  assert.match(botCurly, /VPN/i);
+  assert.match(botCurly, /cookies-from-browser/i);
+
+  const botAscii = formatYtDlpError("Sign in to confirm you're not a bot.", 1, null);
+  assert.match(botAscii, /bot verification/i);
+
+  const forbidden = formatYtDlpError('ERROR: unable to download video data: HTTP Error 403: Forbidden', 1, null);
+  assert.match(forbidden, /yt-dlp\[default\]/);
+  assert.match(forbidden, /yt-dlp --rm-cache-dir/);
 });
